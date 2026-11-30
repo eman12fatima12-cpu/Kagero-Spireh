@@ -243,10 +243,11 @@ export class SmartDungeonEngine {
   private status: GameStatus = 'title';
   private playerName = 'Kagero';
   private visualTheme: VisualThemeId = 'auto';
-  private cameraMode: CameraMode = 'isometric';
+  private cameraMode: CameraMode = 'orbit';
   private heroPerk: HeroPerkId = 'blade_master';
   private cameraZoom = 1.0;
   private orbitYaw = 0.0;
+  private orbitPitch = 0.64;
   private floor = 1;
   private startingFloor = 1;
   private seed = 40921;
@@ -312,6 +313,14 @@ export class SmartDungeonEngine {
   private hasMouseMoved = false;
   private dashBufferTimer = 0;
   private uiBlocked = false;
+  private dragPointerId: number | null = null;
+  private dragButton = -1;
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private dragLastX = 0;
+  private dragLastY = 0;
+  private dragMoved = false;
+  private dragPointerType = '';
 
   // Loop management
   private frameId = 0;
@@ -1105,7 +1114,20 @@ export class SmartDungeonEngine {
     }
   }
 
-  public setCameraMode(mode: CameraMode): void {
+  private syncOrbitFromCurrentCamera(): void {
+    const dx = this.camPos.x - this.playerPos.x;
+    const dy = Math.max(1.5, this.camPos.y);
+    const dz = this.camPos.z - this.playerPos.z;
+    const totalDist = Math.max(4, Math.hypot(dx, dy, dz));
+    this.orbitYaw = Math.atan2(dx, dz);
+    this.orbitPitch = THREE.MathUtils.clamp(
+      Math.asin(dy / totalDist),
+      0.28,
+      1.32,
+    );
+  }
+
+  public setCameraMode(mode: CameraMode, silent = false): void {
     this.cameraMode = mode;
     try {
       localStorage.setItem('kagero_camera_mode', mode);
@@ -1113,7 +1135,7 @@ export class SmartDungeonEngine {
       // Ignore storage errors
     }
     const label = CAMERA_MODES.find((c) => c.id === mode)?.label ?? mode;
-    if (this.status === 'playing') {
+    if (this.status === 'playing' && !silent) {
       this.spawnPopup(this.playerPos, `CAM: ${label.toUpperCase()}`, 'relic');
     }
     this.pushHudSnapshot();
@@ -1130,10 +1152,18 @@ export class SmartDungeonEngine {
   }
 
   public rotateOrbit(deltaRad: number): void {
-    this.orbitYaw += deltaRad;
     if (this.cameraMode !== 'orbit') {
-      this.setCameraMode('orbit');
+      this.syncOrbitFromCurrentCamera();
+      this.setCameraMode('orbit', true);
     }
+    this.orbitYaw += deltaRad;
+  }
+
+  public resetCameraView(): void {
+    this.orbitYaw = 0;
+    this.orbitPitch = 0.64;
+    this.cameraZoom = 1.0;
+    this.setCameraMode('orbit');
   }
 
   public setHeroPerk(perk: HeroPerkId): void {
@@ -1283,6 +1313,8 @@ export class SmartDungeonEngine {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerCancel);
     canvas.addEventListener('wheel', this.onWheel, { passive: true });
     canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -1312,30 +1344,110 @@ export class SmartDungeonEngine {
     this.heldKeys.clear();
     this.touchMoveX = 0;
     this.touchMoveZ = 0;
+    this.dragPointerId = null;
+    this.dragMoved = false;
   };
 
   private onContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
   };
 
-  private onPointerMove = (e: PointerEvent): void => {
+  private updateMouseNdc(e: PointerEvent): void {
     if (e.pointerType === 'touch') return;
     const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     this.mouseNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.mouseNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.hasMouseMoved = true;
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    this.updateMouseNdc(e);
+
+    if (this.status !== 'playing' || this.dragPointerId !== e.pointerId) return;
+
+    const dx = e.clientX - this.dragLastX;
+    const dy = e.clientY - this.dragLastY;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+
+    if (!this.dragMoved) {
+      const dist = Math.hypot(
+        e.clientX - this.dragStartX,
+        e.clientY - this.dragStartY,
+      );
+      if (dist < 6) return;
+      this.dragMoved = true;
+      if (this.cameraMode !== 'orbit') {
+        this.syncOrbitFromCurrentCamera();
+        this.setCameraMode('orbit', true);
+      }
+      if (e.pointerType !== 'touch') {
+        this.renderer.domElement.style.cursor = 'grabbing';
+      }
+    }
+
+    const yawSens = e.pointerType === 'touch' ? 0.0085 : 0.0072;
+    const pitchSens = e.pointerType === 'touch' ? 0.006 : 0.0052;
+    this.orbitYaw -= dx * yawSens;
+    this.orbitPitch = THREE.MathUtils.clamp(
+      this.orbitPitch + dy * pitchSens,
+      0.28,
+      1.32,
+    );
   };
 
   private onPointerDown = (e: PointerEvent): void => {
     if (this.status !== 'playing') return;
-    if (e.pointerType === 'touch') return;
-    this.onPointerMove(e);
-    this.aimTowardMouseOrEnemy();
-    if (e.button === 0) {
-      this.performMelee();
-    } else if (e.button === 2) {
-      this.performFireWave();
+    this.updateMouseNdc(e);
+    if (this.dragPointerId !== null) return;
+    this.dragPointerId = e.pointerId;
+    this.dragButton = e.button;
+    this.dragPointerType = e.pointerType;
+    this.dragStartX = e.clientX;
+    this.dragStartY = e.clientY;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+    this.dragMoved = false;
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on synthetic events
     }
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (this.dragPointerId !== e.pointerId) return;
+    const wasMoved = this.dragMoved;
+    const btn = this.dragButton;
+    const pType = this.dragPointerType;
+    this.dragPointerId = null;
+    this.dragMoved = false;
+    this.renderer.domElement.style.cursor = '';
+    try {
+      if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    if (!wasMoved && this.status === 'playing' && pType !== 'touch') {
+      this.updateMouseNdc(e);
+      this.aimTowardMouseOrEnemy();
+      if (btn === 0) {
+        this.performMelee();
+      } else if (btn === 2) {
+        this.performFireWave();
+      }
+    }
+  };
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    if (this.dragPointerId !== e.pointerId) return;
+    this.dragPointerId = null;
+    this.dragMoved = false;
+    this.renderer.domElement.style.cursor = '';
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -2345,10 +2457,11 @@ export class SmartDungeonEngine {
       desiredCamZ = this.playerPos.z + 5.2 * this.cameraZoom;
       desiredLookY = 0.8;
     } else if (this.cameraMode === 'orbit') {
-      const orbDist = 11.6 * this.cameraZoom;
-      desiredCamX = this.playerPos.x + Math.sin(this.orbitYaw) * orbDist;
-      desiredCamY = 8.6 * this.cameraZoom;
-      desiredCamZ = this.playerPos.z + Math.cos(this.orbitYaw) * orbDist;
+      const orbDist = 14.2 * this.cameraZoom;
+      const horizDist = Math.cos(this.orbitPitch) * orbDist;
+      desiredCamX = this.playerPos.x + Math.sin(this.orbitYaw) * horizDist;
+      desiredCamY = Math.sin(this.orbitPitch) * orbDist;
+      desiredCamZ = this.playerPos.z + Math.cos(this.orbitYaw) * horizDist;
       desiredLookY = 1.1;
     }
 
@@ -3120,6 +3233,8 @@ export class SmartDungeonEngine {
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('pointercancel', this.onPointerCancel);
     canvas.removeEventListener('wheel', this.onWheel);
     canvas.removeEventListener('contextmenu', this.onContextMenu);
     canvas.removeEventListener('webglcontextlost', this.onContextLost);

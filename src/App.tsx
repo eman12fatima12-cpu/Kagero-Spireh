@@ -148,6 +148,7 @@ export default function App() {
           onCycleCamera={() => engineRef.current?.cycleCameraMode()}
           onAdjustZoom={(delta) => engineRef.current?.adjustCameraZoom(delta)}
           onRotateOrbit={(deltaRad) => engineRef.current?.rotateOrbit(deltaRad)}
+          onResetCamera={() => engineRef.current?.resetCameraView()}
           onTriggerSkill={(skill) => engineRef.current?.triggerSkillFromUi(skill)}
         />
       )}

@@ -255,7 +255,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                     <span>Camera Angle</span>
                   </span>
                   <span className="font-mono-tech text-[9px] text-slate-400">
-                    [C] Switch · Z/X Orbit
+                    Drag Screen 360° · [C]
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -428,7 +428,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </button>
 
           <p className="text-[11px] text-slate-200/90">
-            WASD Move · LMB Slash · RMB Fire · E Kunai · Q Tempest · R Aegis · C Camera · Wheel Zoom
+            WASD Move · Drag Screen Rotate 360° · Click Slash/Fire · Q Tempest · R Aegis · Wheel Zoom
           </p>
         </div>
       </main>

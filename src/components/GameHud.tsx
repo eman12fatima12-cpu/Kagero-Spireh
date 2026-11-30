@@ -43,6 +43,7 @@ interface GameHudProps {
   onCycleCamera: () => void;
   onAdjustZoom: (delta: number) => void;
   onRotateOrbit: (deltaRad: number) => void;
+  onResetCamera: () => void;
   onTriggerSkill: (
     skill:
       | 'melee'
@@ -74,6 +75,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCycleCamera,
   onAdjustZoom,
   onRotateOrbit,
+  onResetCamera,
   onTriggerSkill,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -227,44 +229,39 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            {/* Camera Angle & Zoom Controls */}
+            {/* Camera Angle, 360 Rotate & Zoom Controls */}
             <div className="flex items-center justify-between gap-1.5 border-t border-indigo-400/15 pt-1.5 text-[10px] font-mono-tech">
               <button
                 type="button"
                 onClick={onCycleCamera}
-                title="Switch Camera Angle [C]"
+                title="Switch Camera Angle [C] · Drag Screen to Rotate 360°"
                 className="flex items-center gap-1 rounded-md border border-cyan-400/45 bg-[#100d24] px-2 py-0.5 text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-500/15 whitespace-nowrap"
               >
                 <Camera size={11} />
                 <span>
-                  CAM:{' '}
                   {CAMERA_MODES.find((c) => c.id === hud.cameraMode)?.short ??
-                    'Iso'}
+                    '360°'}
                 </span>
               </button>
               <div className="flex items-center gap-1">
-                {hud.cameraMode === 'orbit' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onRotateOrbit(-0.45)}
-                      aria-label="Orbit left"
-                      title="Orbit Left [Z]"
-                      className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
-                    >
-                      <RotateCcw size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRotateOrbit(0.45)}
-                      aria-label="Orbit right"
-                      title="Orbit Right [X]"
-                      className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
-                    >
-                      <RotateCw size={11} />
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onRotateOrbit(-0.48)}
+                  aria-label="Rotate camera left"
+                  title="Rotate Left [Z] or Drag Screen"
+                  className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                >
+                  <RotateCcw size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRotateOrbit(0.48)}
+                  aria-label="Rotate camera right"
+                  title="Rotate Right [X] or Drag Screen"
+                  className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                >
+                  <RotateCw size={11} />
+                </button>
                 <button
                   type="button"
                   onClick={() => onAdjustZoom(-0.1)}
@@ -282,6 +279,15 @@ export const GameHud: React.FC<GameHudProps> = ({
                   className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
                 >
                   <ZoomOut size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetCamera}
+                  aria-label="Reset camera view"
+                  title="Reset 360° Camera View"
+                  className="rounded-md border border-slate-700 bg-[#100d24] px-1.5 py-0.5 text-[9px] font-bold text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                >
+                  RST
                 </button>
               </div>
             </div>

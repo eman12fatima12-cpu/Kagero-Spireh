@@ -13,10 +13,10 @@ export type CameraMode = 'isometric' | 'heroic' | 'overhead' | 'orbit';
 export type HeroPerkId = 'blade_master' | 'pyro_alchemist' | 'phantom_strider';
 
 export const CAMERA_MODES: { id: CameraMode; label: string; short: string }[] = [
+  { id: 'orbit', label: 'Free 360°', short: '360°' },
   { id: 'isometric', label: 'Action Iso', short: 'Iso' },
   { id: 'heroic', label: 'Heroic Chase', short: 'Chase' },
   { id: 'overhead', label: 'Tactical Top', short: 'Top' },
-  { id: 'orbit', label: 'Free Orbit', short: 'Orbit' },
 ];
 
 export const HERO_PERKS: {
