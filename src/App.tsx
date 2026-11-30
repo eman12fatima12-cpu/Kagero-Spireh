@@ -7,7 +7,7 @@ import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
 import { soundEngine } from './game/audio';
 import { SmartDungeonEngine } from './game/dungeonEngine';
-import { GeneratorStyle, HudSnapshot, VisualThemeId } from './game/types';
+import { CameraMode, GeneratorStyle, HeroPerkId, HudSnapshot, VisualThemeId } from './game/types';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -88,6 +88,14 @@ export default function App() {
     engineRef.current?.setVisualTheme(themeId);
   };
 
+  const handleSelectCameraMode = (mode: CameraMode) => {
+    engineRef.current?.setCameraMode(mode);
+  };
+
+  const handleSelectHeroPerk = (perk: HeroPerkId) => {
+    engineRef.current?.setHeroPerk(perk);
+  };
+
   const handleRandomizeSeed = () => {
     engineRef.current?.randomizeSeed();
   };
@@ -115,9 +123,13 @@ export default function App() {
           selectedLevel={selectedLevel}
           playerName={playerNameInput}
           visualTheme={hud.visualTheme}
+          cameraMode={hud.cameraMode}
+          heroPerk={hud.heroPerk}
           bestScore={hud.bestScore}
           onChangePlayerName={handleChangePlayerName}
           onSelectVisualTheme={handleSelectVisualTheme}
+          onSelectCameraMode={handleSelectCameraMode}
+          onSelectHeroPerk={handleSelectHeroPerk}
           onSelectLevel={handleSelectLevel}
           onSelectStyle={handleSelectStyle}
           onRandomizeSeed={handleRandomizeSeed}
@@ -133,6 +145,9 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onToggleTouch={handleToggleTouch}
           onPause={() => engineRef.current?.togglePause()}
+          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
+          onAdjustZoom={(delta) => engineRef.current?.adjustCameraZoom(delta)}
+          onRotateOrbit={(deltaRad) => engineRef.current?.rotateOrbit(deltaRad)}
           onTriggerSkill={(skill) => engineRef.current?.triggerSkillFromUi(skill)}
         />
       )}
@@ -140,6 +155,7 @@ export default function App() {
       {hud?.status === 'playing' && touchEnabled && (
         <TouchControls
           cooldowns={hud.cooldowns}
+          spirit={hud.spirit}
           nearSeal={hud.nearSeal}
           sealBroken={hud.sealBroken}
           onMove={(vx, vz) => engineRef.current?.setTouchMove(vx, vz)}
@@ -160,6 +176,7 @@ export default function App() {
             }
             onTitle={() => engineRef.current?.returnToTitle()}
             onSelectVisualTheme={handleSelectVisualTheme}
+            onSelectCameraMode={handleSelectCameraMode}
           />
         )}
     </div>

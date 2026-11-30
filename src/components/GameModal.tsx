@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Camera,
   Check,
   Code2,
   Copy,
@@ -12,7 +13,10 @@ import {
 } from 'lucide-react';
 import { JAVA_LIBGDX_BLUEPRINT } from '../game/javaReference';
 import {
+  CAMERA_MODES,
+  CameraMode,
   computeRunRank,
+  HERO_PERKS,
   HudSnapshot,
   VISUAL_THEMES,
   VisualThemeId,
@@ -26,6 +30,7 @@ interface GameModalProps {
   onRestart: () => void;
   onTitle: () => void;
   onSelectVisualTheme: (theme: VisualThemeId) => void;
+  onSelectCameraMode: (mode: CameraMode) => void;
 }
 
 export const GameModal: React.FC<GameModalProps> = ({
@@ -34,14 +39,18 @@ export const GameModal: React.FC<GameModalProps> = ({
   onRestart,
   onTitle,
   onSelectVisualTheme,
+  onSelectCameraMode,
 }) => {
   const [tab, setTab] = useState<'tactical' | 'java'>('tactical');
   const [copied, setCopied] = useState(false);
+  const [bannerError, setBannerError] = useState(false);
 
   const isPaused = hud.status === 'paused';
   const isVictory = hud.status === 'victory';
   const isEscaped = hud.status === 'escaped';
   const rank = computeRunRank(hud);
+  const perkLabel =
+    HERO_PERKS.find((p) => p.id === hud.heroPerk)?.label ?? 'Blade Master';
 
   const heading = isEscaped
     ? 'ESCAPED THE SPIRE'
@@ -59,23 +68,29 @@ export const GameModal: React.FC<GameModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#05040d]/88 p-3 sm:p-4">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-indigo-400/35 bg-[#0b091a] shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-indigo-400/35 bg-[#0b091a] shadow-[0_20px_70px_rgba(0,0,0,0.85)]">
         {/* Key Art Banner */}
-        <div className="relative h-24 sm:h-32 w-full shrink-0 overflow-hidden border-b border-indigo-400/20 bg-[#07060f]">
-          <img
-            src={LOGO_ART_PATH}
-            alt="Kagero Spire"
-            className="h-full w-full object-cover object-center opacity-90"
-          />
+        <div className="relative h-24 sm:h-28 w-full shrink-0 overflow-hidden border-b border-indigo-400/20 bg-[#07060f]">
+          {!bannerError ? (
+            <img
+              src={LOGO_ART_PATH}
+              alt="Kagero Spire"
+              referrerPolicy="no-referrer"
+              onError={() => setBannerError(true)}
+              className="h-full w-full object-cover object-center opacity-90"
+            />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-r from-[#0e1938] via-[#171130] to-[#260e20]" />
+          )}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b091a] via-[#0b091a]/35 to-transparent" />
         </div>
 
         {/* Header + Rank Stamp */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-400/20 px-4 sm:px-6 py-3 sm:py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-400/20 px-4 sm:px-6 py-3 sm:py-3.5">
           <div className="flex items-center gap-3.5">
             {!isPaused && (
               <div
-                className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border font-display ${rank.accent}`}
+                className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border font-display shadow-md ${rank.accent}`}
               >
                 <span className="text-xl font-extrabold leading-none">
                   {rank.grade}
@@ -108,8 +123,8 @@ export const GameModal: React.FC<GameModalProps> = ({
                 )}
               </div>
               <p className="mt-0.5 font-mono-tech text-xs text-slate-300 tabular-nums">
-                {hud.playerName} · LV {hud.floor}/{hud.maxFloors} (
-                {hud.levelName}) · Score {hud.score.toLocaleString()} · Best{' '}
+                {hud.playerName} · {perkLabel} · LV {hud.floor}/{hud.maxFloors}{' '}
+                ({hud.levelName}) · Score {hud.score.toLocaleString()} · Best{' '}
                 {hud.bestScore.toLocaleString()}
               </p>
             </div>
@@ -119,7 +134,7 @@ export const GameModal: React.FC<GameModalProps> = ({
             <button
               type="button"
               onClick={() => setTab('tactical')}
-              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'tactical'
                   ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-400/50'
@@ -131,7 +146,7 @@ export const GameModal: React.FC<GameModalProps> = ({
             <button
               type="button"
               onClick={() => setTab('java')}
-              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'java'
                   ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-400/50'
@@ -143,7 +158,7 @@ export const GameModal: React.FC<GameModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4">
+        <div className="touch-scroll flex-1 overflow-y-auto px-4 sm:px-6 py-4">
           {tab === 'tactical' ? (
             <div className="space-y-4">
               {isEscaped && (
@@ -209,29 +224,54 @@ export const GameModal: React.FC<GameModalProps> = ({
               </div>
 
               {isPaused && (
-                <div className="rounded-lg border border-indigo-400/20 bg-[#120f26] p-3">
-                  <div className="mb-2 text-xs font-semibold text-rose-300">
-                    Switch 3D World Theme
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-lg border border-indigo-400/20 bg-[#120f26] p-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                      <Camera size={13} />
+                      <span>Switch 3D Camera Angle</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CAMERA_MODES.map((cam) => (
+                        <button
+                          key={cam.id}
+                          type="button"
+                          onClick={() => onSelectCameraMode(cam.id)}
+                          className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            hud.cameraMode === cam.id
+                              ? 'border-cyan-300 bg-cyan-500/20 text-white'
+                              : 'border-slate-700/80 bg-[#0d0b1c] text-slate-300 hover:border-indigo-400/50'
+                          }`}
+                        >
+                          {cam.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {VISUAL_THEMES.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => onSelectVisualTheme(t.id)}
-                        className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${
-                          hud.visualTheme === t.id
-                            ? 'border-cyan-300 bg-cyan-500/20 text-white'
-                            : 'border-slate-700/80 bg-[#0d0b1c] text-slate-300 hover:border-indigo-400/50'
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: t.swatch }}
-                        />
-                        <span>{t.label}</span>
-                      </button>
-                    ))}
+
+                  <div className="rounded-lg border border-indigo-400/20 bg-[#120f26] p-3">
+                    <div className="mb-2 text-xs font-semibold text-rose-300">
+                      Switch 3D World Theme
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {VISUAL_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => onSelectVisualTheme(t.id)}
+                          className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                            hud.visualTheme === t.id
+                              ? 'border-cyan-300 bg-cyan-500/20 text-white'
+                              : 'border-slate-700/80 bg-[#0d0b1c] text-slate-300 hover:border-indigo-400/50'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: t.swatch }}
+                          />
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -255,7 +295,7 @@ export const GameModal: React.FC<GameModalProps> = ({
                   <span>{copied ? 'Copied' : 'Copy Java'}</span>
                 </button>
               </div>
-              <pre className="max-h-72 overflow-auto rounded-lg border border-slate-800 bg-[#06050e] p-3 font-mono-tech text-[11px] leading-relaxed text-cyan-100">
+              <pre className="custom-scroll max-h-72 overflow-auto rounded-lg border border-slate-800 bg-[#06050e] p-3 font-mono-tech text-[11px] leading-relaxed text-cyan-100">
                 {JAVA_LIBGDX_BLUEPRINT}
               </pre>
             </div>

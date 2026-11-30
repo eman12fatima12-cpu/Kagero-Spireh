@@ -287,6 +287,180 @@ export function generateDungeon(
         cz: rz + 2,
       });
     }
+  } else if (style === 'arena') {
+    const cx = Math.floor(width / 2);
+    const cz = Math.floor(height / 2);
+    // Grand circular colosseum hall
+    for (let z = 3; z < height - 3; z++) {
+      for (let x = 3; x < width - 3; x++) {
+        const d = Math.hypot(x - cx, z - cz);
+        if (d <= 9.5 || (d >= 11.2 && d <= 12.6)) {
+          grid[z][x] = '.';
+        }
+      }
+    }
+    // 4 cardinal bridges & corner alcove vaults
+    carveCorridor(grid, 3, cz, width - 4, cz, 2, rng);
+    carveCorridor(grid, cx, 3, cx, height - 4, 2, rng);
+    const alcoves: [number, number][] = [
+      [3, 3],
+      [width - 8, 3],
+      [cx - 2, cz - 2],
+      [3, height - 8],
+      [width - 8, height - 8],
+    ];
+    for (const [rx, rz] of alcoves) {
+      carveRect(grid, rx, rz, 5, 5, '.');
+      rooms.push({ x: rx, z: rz, w: 5, h: 5, cx: rx + 2, cz: rz + 2 });
+    }
+    for (let i = 1; i < rooms.length; i++) {
+      carveCorridor(
+        grid,
+        rooms[0].cx,
+        rooms[0].cz,
+        rooms[i].cx,
+        rooms[i].cz,
+        2,
+        rng,
+      );
+    }
+  } else if (style === 'catacombs') {
+    // 3x3 symmetrical grid of crypt vaults connected by cross-passages
+    const coords = [3, Math.floor(width / 2) - 2, width - 8];
+    for (let gz = 0; gz < coords.length; gz++) {
+      for (let gx = 0; gx < coords.length; gx++) {
+        const rx = coords[gx];
+        const rz = coords[gz];
+        carveRect(grid, rx, rz, 5, 5, '.');
+        rooms.push({
+          x: rx,
+          z: rz,
+          w: 5,
+          h: 5,
+          cx: rx + 2,
+          cz: rz + 2,
+        });
+      }
+    }
+    for (let gz = 0; gz < 3; gz++) {
+      for (let gx = 0; gx < 3; gx++) {
+        const curr = rooms[gz * 3 + gx];
+        if (gx < 2 && rng() < 0.88) {
+          const right = rooms[gz * 3 + gx + 1];
+          carveCorridor(grid, curr.cx, curr.cz, right.cx, right.cz, corridorWidth, rng);
+        }
+        if (gz < 2 && rng() < 0.88) {
+          const down = rooms[(gz + 1) * 3 + gx];
+          carveCorridor(grid, curr.cx, curr.cz, down.cx, down.cz, corridorWidth, rng);
+        }
+      }
+    }
+    // Guarantee full connectivity spine
+    for (let i = 1; i < rooms.length; i++) {
+      carveCorridor(
+        grid,
+        rooms[i - 1].cx,
+        rooms[i - 1].cz,
+        rooms[i].cx,
+        rooms[i].cz,
+        corridorWidth,
+        rng,
+      );
+    }
+  } else if (style === 'citadel') {
+    const cx = Math.floor(width / 2);
+    const cz = Math.floor(height / 2);
+    // Outer ring rampart + inner keep courtyard
+    carveRect(grid, 2, 2, width - 4, 2, '+');
+    carveRect(grid, 2, height - 4, width - 4, 2, '+');
+    carveRect(grid, 2, 2, 2, height - 4, '+');
+    carveRect(grid, width - 4, 2, 2, height - 4, '+');
+
+    const towers: [number, number, number, number][] = [
+      [2, 2, 5, 5],
+      [width - 7, 2, 5, 5],
+      [cx - 4, cz - 4, 9, 9],
+      [2, height - 7, 5, 5],
+      [width - 7, height - 7, 5, 5],
+      [cx - 2, 2, 5, 4],
+      [cx - 2, height - 6, 5, 4],
+    ];
+    for (const [rx, rz, rw, rh] of towers) {
+      carveRect(grid, rx, rz, rw, rh, '.');
+      rooms.push({
+        x: rx,
+        z: rz,
+        w: rw,
+        h: rh,
+        cx: Math.floor(rx + rw / 2),
+        cz: Math.floor(rz + rh / 2),
+      });
+    }
+    // Cardinal gatehouses connecting outer ring to inner keep
+    carveCorridor(grid, cx, 3, cx, cz, 2, rng);
+    carveCorridor(grid, cx, height - 4, cx, cz, 2, rng);
+    carveCorridor(grid, 3, cz, cx, cz, 2, rng);
+    carveCorridor(grid, width - 4, cz, cx, cz, 2, rng);
+  } else if (style === 'spiral') {
+    // Inward concentric spiral labyrinth leading to central heart vault
+    let left = 2;
+    let right = width - 3;
+    let top = 2;
+    let bottom = height - 3;
+    let x = left;
+    let z = top;
+    while (left <= right - 2 && top <= bottom - 2) {
+      while (x < right) {
+        carveRect(grid, x, z, 2, 2, '+');
+        x++;
+      }
+      while (z < bottom) {
+        carveRect(grid, x - 1, z, 2, 2, '+');
+        z++;
+      }
+      top += 3;
+      while (x > left) {
+        carveRect(grid, x - 1, z - 1, 2, 2, '+');
+        x--;
+      }
+      right -= 3;
+      while (z > top) {
+        carveRect(grid, x, z - 1, 2, 2, '+');
+        z--;
+      }
+      left += 3;
+      bottom -= 3;
+    }
+
+    const nodes: [number, number, number, number][] = [
+      [2, 2, 5, 5],
+      [width - 7, 2, 5, 5],
+      [width - 7, height - 7, 5, 5],
+      [2, height - 7, 5, 5],
+      [Math.floor(width / 2) - 3, Math.floor(height / 2) - 3, 7, 7],
+    ];
+    for (const [rx, rz, rw, rh] of nodes) {
+      carveRect(grid, rx, rz, rw, rh, '.');
+      rooms.push({
+        x: rx,
+        z: rz,
+        w: rw,
+        h: rh,
+        cx: Math.floor(rx + rw / 2),
+        cz: Math.floor(rz + rh / 2),
+      });
+    }
+    for (let i = 1; i < rooms.length; i++) {
+      carveCorridor(
+        grid,
+        rooms[i - 1].cx,
+        rooms[i - 1].cz,
+        rooms[i].cx,
+        rooms[i].cz,
+        1,
+        rng,
+      );
+    }
   } else {
     for (let z = 2; z < height - 2; z++) {
       for (let x = 2; x < width - 2; x++) {

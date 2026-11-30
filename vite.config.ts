@@ -35,6 +35,9 @@ export default defineConfig(() => {
           theme_color: '#07060f',
           background_color: '#07060f',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone'],
+          orientation: 'any',
+          categories: ['games', 'entertainment'],
           start_url: './',
           scope: './',
           icons: [

@@ -4,7 +4,9 @@ import {
   Download,
   Maximize2,
   Minimize2,
+  Smartphone,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -13,10 +15,80 @@ interface PWAInstallButtonProps {
   compact?: boolean;
 }
 
+export const InstallAppButton: React.FC<PWAInstallButtonProps> = ({
+  compact = false,
+}) => {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showTip, setShowTip] = useState(false);
+
+  const isStandaloneFile =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'file:' ||
+      Boolean(
+        (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
+          .__KAGERO_LOGO_DATA_URI__,
+      ));
+
+  if (isInstalled || isStandaloneFile) {
+    return null;
+  }
+
+  const handleInstallClick = async () => {
+    if (isInstallable) {
+      const ok = await install();
+      if (ok) return;
+    }
+    setShowTip((prev) => !prev);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => void handleInstallClick()}
+        title="Install Kagero Spire as an App on Phone or Desktop"
+        className={`flex items-center gap-1.5 rounded-lg border border-cyan-400/55 bg-[#0c1a2e]/92 text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-900/75 whitespace-nowrap shrink-0 font-semibold tracking-wide shadow-lg ${
+          compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+        }`}
+      >
+        <Smartphone size={14} />
+        <span>Install App</span>
+      </button>
+
+      {showTip && (
+        <div className="absolute right-0 bottom-full mb-2 sm:bottom-auto sm:top-full sm:mt-2 sm:mb-0 z-50 w-64 rounded-lg border border-cyan-400/40 bg-[#0b091a] p-3 text-[11px] leading-relaxed text-slate-200 shadow-2xl">
+          <div className="mb-1 flex items-center justify-between font-semibold text-cyan-300">
+            <span>Install Kagero Spire</span>
+            <button
+              type="button"
+              onClick={() => setShowTip(false)}
+              aria-label="Close install hint"
+              className="text-slate-400 hover:text-white"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          {isIOS ? (
+            <p className="text-slate-300">
+              In Safari, tap <strong>Share</strong> then{' '}
+              <strong>Add to Home Screen</strong> to install the app.
+            </p>
+          ) : (
+            <p className="text-slate-300">
+              Click the <strong>Install</strong> icon in your browser address
+              bar or open Browser Menu → <strong>Install App</strong>.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
 }) => {
-  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const { isInstalled } = usePWAInstall();
   const [downloading, setDownloading] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -67,35 +139,30 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     window.setTimeout(() => setSavedNotice(false), 3000);
   };
 
-  const handleFullGameAction = async () => {
-    if (isInstallable) {
-      const installed = await install();
-      if (installed) return;
-    }
-    await triggerDirectDownload();
-  };
-
   return (
-    <button
-      type="button"
-      disabled={downloading}
-      onClick={() => void handleFullGameAction()}
-      title="Download Full 15-Level Offline Game"
-      className={`flex items-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 font-semibold tracking-wide shadow-lg disabled:opacity-60 ${
-        savedNotice
-          ? 'border-emerald-300 bg-emerald-600/90 text-white'
-          : 'border-emerald-400/50 bg-[#0a211a]/92 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/80'
-      } ${compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'}`}
-    >
-      {savedNotice ? <CheckCircle2 size={14} /> : <Download size={14} />}
-      <span>
-        {downloading
-          ? 'Preparing...'
-          : savedNotice
-            ? 'Full Game Saved'
-            : 'Download Full Game'}
-      </span>
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <InstallAppButton compact={compact} />
+      <button
+        type="button"
+        disabled={downloading}
+        onClick={() => void triggerDirectDownload()}
+        title="Download Full 15-Level Offline Game"
+        className={`flex items-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 font-semibold tracking-wide shadow-lg disabled:opacity-60 ${
+          savedNotice
+            ? 'border-emerald-300 bg-emerald-600/90 text-white'
+            : 'border-emerald-400/50 bg-[#0a211a]/92 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/80'
+        } ${compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'}`}
+      >
+        {savedNotice ? <CheckCircle2 size={14} /> : <Download size={14} />}
+        <span>
+          {downloading
+            ? 'Preparing...'
+            : savedNotice
+              ? 'Full Game Saved'
+              : 'Download Full Game'}
+        </span>
+      </button>
+    </div>
   );
 };
 

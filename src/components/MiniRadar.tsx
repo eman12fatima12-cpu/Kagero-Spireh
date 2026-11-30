@@ -123,13 +123,13 @@ export const MiniRadar: React.FC<MiniRadarProps> = ({
   ]);
 
   return (
-    <div className="rounded-lg border border-indigo-400/25 bg-[#0a0818]/90 p-1 sm:p-1.5 shadow-lg">
+    <div className="rounded-xl border border-indigo-400/30 bg-[#090816]/94 p-1.5 shadow-[0_8px_24px_rgba(6,5,14,0.72)]">
       <canvas
         ref={canvasRef}
-        className="block h-[84px] w-[84px] rounded-sm sm:h-[116px] sm:w-[116px]"
+        className="block h-[84px] w-[84px] rounded-md border border-slate-800/80 sm:h-[116px] sm:w-[116px]"
         style={{ imageRendering: 'pixelated' }}
       />
-      <div className="mt-1 flex items-center justify-between px-0.5 text-[9px] sm:text-[10px] font-mono-tech text-slate-300/80">
+      <div className="mt-1 flex items-center justify-between px-0.5 text-[9px] sm:text-[10px] font-mono-tech font-semibold text-slate-300/85">
         <span>{sealBroken ? 'ESCAPE' : 'SEAL [S]'}</span>
         <span
           className={

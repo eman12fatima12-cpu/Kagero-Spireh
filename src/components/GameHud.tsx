@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Camera,
   ChevronDown,
   ChevronUp,
   Crown,
@@ -8,14 +9,27 @@ import {
   Gem,
   KeyRound,
   Pause,
+  RotateCcw,
+  RotateCw,
   Shield,
+  ShieldPlus,
+  Snowflake,
   Sparkles,
   Swords,
   Volume2,
   VolumeX,
   Wind,
+  Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-import { DamagePopup, HudSnapshot } from '../game/types';
+import {
+  ActiveStatusEffect,
+  CAMERA_MODES,
+  DamagePopup,
+  HudSnapshot,
+  StatusEffectType,
+} from '../game/types';
 import { MiniRadar } from './MiniRadar';
 import { FullscreenButton } from './PWAInstallButton';
 
@@ -26,18 +40,28 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleTouch: () => void;
   onPause: () => void;
+  onCycleCamera: () => void;
+  onAdjustZoom: (delta: number) => void;
+  onRotateOrbit: (deltaRad: number) => void;
   onTriggerSkill: (
-    skill: 'melee' | 'fire' | 'ranged' | 'dash' | 'interact',
+    skill:
+      | 'melee'
+      | 'fire'
+      | 'ranged'
+      | 'dash'
+      | 'tempest'
+      | 'aegis'
+      | 'interact',
   ) => void;
 }
 
 const POPUP_COLORS: Record<DamagePopup['kind'], string> = {
-  crit: 'text-amber-300 text-sm sm:text-base font-extrabold drop-shadow-[0_2px_8px_rgba(245,158,11,0.7)]',
-  hit: 'text-white text-xs sm:text-sm font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]',
-  resist: 'text-slate-300 text-[11px] font-semibold drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]',
-  heal: 'text-emerald-300 text-xs sm:text-sm font-bold drop-shadow-[0_2px_8px_rgba(16,185,129,0.65)]',
-  relic: 'text-yellow-200 text-xs sm:text-sm font-extrabold drop-shadow-[0_2px_10px_rgba(250,204,21,0.75)]',
-  hurt: 'text-rose-400 text-xs sm:text-sm font-extrabold drop-shadow-[0_2px_8px_rgba(244,63,94,0.75)]',
+  crit: 'text-amber-300 text-sm sm:text-base font-extrabold drop-shadow-[0_2px_8px_rgba(245,158,11,0.75)]',
+  hit: 'text-white text-xs sm:text-sm font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.88)]',
+  resist: 'text-slate-300 text-[11px] font-semibold drop-shadow-[0_2px_6px_rgba(0,0,0,0.88)]',
+  heal: 'text-emerald-300 text-xs sm:text-sm font-bold drop-shadow-[0_2px_8px_rgba(16,185,129,0.7)]',
+  relic: 'text-yellow-200 text-xs sm:text-sm font-extrabold drop-shadow-[0_2px_10px_rgba(250,204,21,0.78)]',
+  hurt: 'text-rose-400 text-xs sm:text-sm font-extrabold drop-shadow-[0_2px_8px_rgba(244,63,94,0.8)]',
 };
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -47,6 +71,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onToggleTouch,
   onPause,
+  onCycleCamera,
+  onAdjustZoom,
+  onRotateOrbit,
   onTriggerSkill,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -65,6 +92,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   const spPct = Math.max(0, Math.min(100, (hud.spirit / hud.maxSpirit) * 100));
   const bossPct = hud.boss
     ? Math.max(0, Math.min(100, (hud.boss.hp / hud.boss.maxHp) * 100))
+    : 0;
+  const targetPct = hud.targetEnemy
+    ? Math.max(
+        0,
+        Math.min(100, (hud.targetEnemy.hp / hud.targetEnemy.maxHp) * 100),
+      )
     : 0;
 
   return (
@@ -86,18 +119,18 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Top Perimeter Clusters */}
         <div className="flex items-start justify-between gap-2 sm:gap-4">
           {/* Top-Left: Hero Status & Level Name */}
-          <div className="pointer-events-auto flex min-w-[196px] sm:min-w-[266px] flex-col gap-1.5 sm:gap-2 rounded-lg border border-cyan-400/25 bg-[#090816]/92 px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-xl">
+          <div className="pointer-events-auto flex min-w-[204px] sm:min-w-[272px] flex-col gap-1.5 sm:gap-2 rounded-xl border border-cyan-400/30 bg-[#090816]/94 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_8px_28px_rgba(6,5,14,0.72)]">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className="truncate max-w-[90px] sm:max-w-[125px] font-display text-[11px] sm:text-xs font-extrabold tracking-wider text-white">
+                  <span className="truncate max-w-[92px] sm:max-w-[130px] font-display text-[11px] sm:text-xs font-extrabold tracking-wider text-white">
                     {hud.playerName}
                   </span>
-                  <span className="font-display text-[11px] sm:text-xs font-extrabold tracking-widest text-cyan-300 tabular-nums">
+                  <span className="font-mono-tech text-[11px] sm:text-xs font-bold tracking-wider text-cyan-300 tabular-nums">
                     LV {hud.floor}/{hud.maxFloors}
                   </span>
                 </div>
-                <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-300">
+                <div className="truncate text-[10px] sm:text-[11px] font-medium text-slate-300">
                   {hud.levelName}
                 </div>
               </div>
@@ -114,7 +147,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   title="Toggle Touch Controls"
                   className={`rounded-lg border p-1.5 transition-colors ${
                     touchEnabled
-                      ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                      ? 'border-cyan-400/75 bg-cyan-500/25 text-cyan-200'
                       : 'border-slate-700/80 bg-[#0d0b1d] text-slate-400 hover:border-cyan-400/60 hover:text-cyan-200'
                   }`}
                 >
@@ -142,14 +175,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             {/* HP Bar */}
             <div>
               <div className="mb-0.5 flex justify-between text-[10px] sm:text-[11px] font-mono-tech tabular-nums">
-                <span className="text-rose-300">VITALITY</span>
-                <span className="text-slate-200">
+                <span className="font-semibold text-rose-300">VITALITY</span>
+                <span className="text-slate-100">
                   {hud.hp}/{hud.maxHp}
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-sm bg-slate-900">
+              <div className="h-2.5 w-full overflow-hidden rounded-sm border border-rose-500/20 bg-slate-950/90 p-0.5">
                 <div
-                  className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-[width] duration-150"
+                  className="h-full rounded-xs bg-gradient-to-r from-rose-600 via-rose-500 to-rose-400 transition-[width] duration-150"
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
@@ -158,26 +191,32 @@ export const GameHud: React.FC<GameHudProps> = ({
             {/* Spirit Bar */}
             <div>
               <div className="mb-0.5 flex justify-between text-[10px] sm:text-[11px] font-mono-tech tabular-nums">
-                <span className="text-cyan-300">SPIRIT</span>
-                <span className="text-slate-200">
+                <span className="font-semibold text-cyan-300">SPIRIT</span>
+                <span className="text-slate-100">
                   {hud.spirit}/{hud.maxSpirit}
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
+              <div className="h-2 w-full overflow-hidden rounded-sm border border-cyan-500/20 bg-slate-950/90 p-0.5">
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-500 to-violet-400 transition-[width] duration-100"
+                  className="h-full rounded-xs bg-gradient-to-r from-cyan-500 via-sky-400 to-violet-400 transition-[width] duration-100"
                   style={{ width: `${spPct}%` }}
                 />
               </div>
             </div>
 
-            {/* Score, Relic ATK Bonus & Combo */}
-            <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] sm:text-[11px] font-mono-tech tabular-nums text-slate-300">
+            {/* Score, Relic ATK Bonus, Aegis & Combo */}
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] sm:text-[11px] font-mono-tech tabular-nums text-slate-200">
               <span>SCORE {hud.score.toLocaleString()}</span>
               <div className="flex items-center gap-2">
+                {hud.aegisActive && (
+                  <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
+                    <ShieldPlus size={11} />
+                    AEGIS SHIELD
+                  </span>
+                )}
                 {hud.powerBonusPct > 0 && (
                   <span className="inline-flex items-center gap-0.5 font-bold text-amber-300">
-                    <Gem size={10} />+{hud.powerBonusPct}%
+                    <Gem size={11} />+{hud.powerBonusPct}%
                   </span>
                 )}
                 {hud.comboCount > 1 && (
@@ -187,12 +226,75 @@ export const GameHud: React.FC<GameHudProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Camera Angle & Zoom Controls */}
+            <div className="flex items-center justify-between gap-1.5 border-t border-indigo-400/15 pt-1.5 text-[10px] font-mono-tech">
+              <button
+                type="button"
+                onClick={onCycleCamera}
+                title="Switch Camera Angle [C]"
+                className="flex items-center gap-1 rounded-md border border-cyan-400/45 bg-[#100d24] px-2 py-0.5 text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-500/15 whitespace-nowrap"
+              >
+                <Camera size={11} />
+                <span>
+                  CAM:{' '}
+                  {CAMERA_MODES.find((c) => c.id === hud.cameraMode)?.short ??
+                    'Iso'}
+                </span>
+              </button>
+              <div className="flex items-center gap-1">
+                {hud.cameraMode === 'orbit' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onRotateOrbit(-0.45)}
+                      aria-label="Orbit left"
+                      title="Orbit Left [Z]"
+                      className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                    >
+                      <RotateCcw size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRotateOrbit(0.45)}
+                      aria-label="Orbit right"
+                      title="Orbit Right [X]"
+                      className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                    >
+                      <RotateCw size={11} />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onAdjustZoom(-0.1)}
+                  aria-label="Zoom in"
+                  title="Zoom In"
+                  className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                >
+                  <ZoomIn size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAdjustZoom(0.1)}
+                  aria-label="Zoom out"
+                  title="Zoom Out"
+                  className="rounded-md border border-slate-700 bg-[#100d24] p-1 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200"
+                >
+                  <ZoomOut size={11} />
+                </button>
+              </div>
+            </div>
+
+            {hud.playerStatuses.length > 0 && (
+              <StatusEffectsStrip statuses={hud.playerStatuses} />
+            )}
           </div>
 
-          {/* Top-Center: Boss Warden Health Bar + Escape Timer + Tactical Banner (Desktop) */}
+          {/* Top-Center: Boss Warden Health Bar + Target Enemy + Escape Timer + Tactical Banner (Desktop) */}
           <div className="mx-auto hidden md:flex w-full max-w-md flex-col items-center gap-2">
             {hud.boss && (
-              <div className="w-full rounded-lg border border-amber-400/50 bg-[#140814]/94 px-4 py-2 shadow-2xl">
+              <div className="w-full rounded-xl border border-amber-400/55 bg-[#140814]/94 px-4 py-2.5 shadow-2xl">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <Crown size={14} className="text-amber-300 shrink-0" />
@@ -202,14 +304,19 @@ export const GameHud: React.FC<GameHudProps> = ({
                     <span className="text-[11px] text-slate-300">
                       · {hud.boss.title}
                     </span>
+                    {hud.boss.enraged && (
+                      <span className="font-mono-tech text-[10px] font-bold text-rose-400">
+                        · ENRAGED
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono-tech text-[11px] font-bold text-rose-200 tabular-nums">
                     {hud.boss.hp}/{hud.boss.maxHp}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-sm bg-slate-950">
+                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-sm border border-amber-400/25 bg-slate-950 p-0.5">
                   <div
-                    className={`h-full transition-[width] duration-150 ${
+                    className={`h-full rounded-xs transition-[width] duration-150 ${
                       hud.boss.enraged
                         ? 'bg-gradient-to-r from-rose-600 via-orange-500 to-amber-300'
                         : 'bg-gradient-to-r from-rose-600 to-amber-400'
@@ -217,11 +324,40 @@ export const GameHud: React.FC<GameHudProps> = ({
                     style={{ width: `${bossPct}%` }}
                   />
                 </div>
+                {hud.boss.statuses.length > 0 && (
+                  <div className="mt-1.5">
+                    <StatusEffectsStrip statuses={hud.boss.statuses} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hud.targetEnemy && (
+              <div className="w-full max-w-xs rounded-xl border border-rose-400/40 bg-[#12091a]/94 px-3.5 py-2 shadow-xl">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tech tabular-nums">
+                  <span className="font-bold tracking-wider text-rose-200 uppercase">
+                    {hud.targetEnemy.name}
+                  </span>
+                  <span className="text-slate-200">
+                    {hud.targetEnemy.hp}/{hud.targetEnemy.maxHp}
+                  </span>
+                </div>
+                <div className="mt-1 h-2 w-full overflow-hidden rounded-sm bg-slate-950 p-0.5">
+                  <div
+                    className="h-full rounded-xs bg-gradient-to-r from-rose-600 to-rose-400 transition-[width] duration-150"
+                    style={{ width: `${targetPct}%` }}
+                  />
+                </div>
+                {hud.targetEnemy.statuses.length > 0 && (
+                  <div className="mt-1.5">
+                    <StatusEffectsStrip statuses={hud.targetEnemy.statuses} />
+                  </div>
+                )}
               </div>
             )}
 
             {hud.escapeActive && hud.escapeTimeLeft !== null && (
-              <div className="rounded-md border border-emerald-400/60 bg-[#071f17]/95 px-5 py-2 text-center shadow-xl">
+              <div className="rounded-xl border border-emerald-400/70 bg-[#071f17]/95 px-5 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
                 <div className="font-mono-tech text-[10px] uppercase tracking-widest text-emerald-300">
                   Escape Extraction Active
                 </div>
@@ -232,7 +368,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
 
             {hud.bannerText && (
-              <div className="max-w-xl rounded-md border border-amber-400/40 bg-[#130d24]/92 px-4 py-2 text-center shadow-lg">
+              <div className="max-w-xl rounded-xl border border-amber-400/45 bg-[#130d24]/94 px-4 py-2 text-center shadow-lg">
                 <div className="text-xs font-semibold tracking-wide text-slate-100">
                   {hud.bannerText}
                 </div>
@@ -254,7 +390,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               escapeActive={hud.escapeActive}
               enemyDots={hud.enemyDots}
             />
-            <div className="rounded-md border border-indigo-400/25 bg-[#090816]/92 px-2 py-1 sm:px-2.5 sm:py-1.5 text-right text-[9px] sm:text-[10px] font-mono-tech tabular-nums text-slate-200">
+            <div className="rounded-lg border border-indigo-400/30 bg-[#090816]/94 px-2.5 py-1 sm:px-3 sm:py-1.5 text-right text-[9px] sm:text-[10px] font-mono-tech tabular-nums text-slate-200 shadow-lg">
               {hud.escapeActive ? (
                 <span className="text-emerald-300 font-semibold">
                   SPRINT TO EXTRACTION GATE
@@ -280,15 +416,16 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* Mobile Stacked Boss Bar / Countdown / Banner */}
-        {(hud.boss || hud.escapeActive || hud.bannerText) && (
+        {/* Mobile Stacked Boss Bar / Target Enemy / Countdown / Banner */}
+        {(hud.boss || hud.targetEnemy || hud.escapeActive || hud.bannerText) && (
           <div className="mt-1.5 flex md:hidden flex-col items-center gap-1.5">
             {hud.boss && (
-              <div className="w-full max-w-xs rounded-md border border-amber-400/50 bg-[#140814]/94 px-3 py-1.5 shadow-lg">
+              <div className="w-full max-w-xs rounded-lg border border-amber-400/50 bg-[#140814]/94 px-3 py-1.5 shadow-lg">
                 <div className="flex items-center justify-between text-[10px] font-display font-bold text-amber-200 tabular-nums">
                   <span className="flex items-center gap-1">
                     <Crown size={11} />
                     {hud.boss.name}
+                    {hud.boss.enraged ? ' · ENRAGED' : ''}
                   </span>
                   <span>
                     {hud.boss.hp}/{hud.boss.maxHp}
@@ -300,11 +437,40 @@ export const GameHud: React.FC<GameHudProps> = ({
                     style={{ width: `${bossPct}%` }}
                   />
                 </div>
+                {hud.boss.statuses.length > 0 && (
+                  <div className="mt-1.5">
+                    <StatusEffectsStrip statuses={hud.boss.statuses} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hud.targetEnemy && (
+              <div className="w-full max-w-xs rounded-lg border border-rose-400/35 bg-[#12091a]/94 px-3 py-1 shadow-lg">
+                <div className="flex items-center justify-between text-[9px] font-mono-tech tabular-nums text-rose-200">
+                  <span className="font-bold uppercase">
+                    {hud.targetEnemy.name}
+                  </span>
+                  <span>
+                    {hud.targetEnemy.hp}/{hud.targetEnemy.maxHp}
+                  </span>
+                </div>
+                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-slate-950">
+                  <div
+                    className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-[width] duration-150"
+                    style={{ width: `${targetPct}%` }}
+                  />
+                </div>
+                {hud.targetEnemy.statuses.length > 0 && (
+                  <div className="mt-1">
+                    <StatusEffectsStrip statuses={hud.targetEnemy.statuses} />
+                  </div>
+                )}
               </div>
             )}
 
             {hud.escapeActive && hud.escapeTimeLeft !== null && (
-              <div className="rounded-md border border-emerald-400/60 bg-[#071f17]/95 px-3 py-1 text-center shadow-lg">
+              <div className="rounded-lg border border-emerald-400/60 bg-[#071f17]/95 px-3 py-1 text-center shadow-lg">
                 <span className="font-mono-tech text-xs font-bold text-emerald-200 tabular-nums">
                   ESCAPE: {hud.escapeTimeLeft.toFixed(1)}s LEFT
                 </span>
@@ -312,7 +478,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
 
             {hud.bannerText && (
-              <div className="max-w-xs rounded-md border border-amber-400/40 bg-[#130d24]/92 px-3 py-1 text-center shadow-lg">
+              <div className="max-w-xs rounded-lg border border-amber-400/40 bg-[#130d24]/94 px-3 py-1 text-center shadow-lg">
                 <div className="text-[10px] font-semibold tracking-wide text-slate-100">
                   {hud.bannerText}
                 </div>
@@ -328,7 +494,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           <button
             type="button"
             onClick={() => onTriggerSkill('interact')}
-            className="flex items-center gap-2 rounded-lg border border-emerald-400/70 bg-[#082219]/95 px-4 py-2 font-mono-tech text-xs font-bold tracking-wider text-emerald-200 shadow-lg hover:bg-emerald-900/90 whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl border border-emerald-400/75 bg-[#082219]/95 px-4 py-2 font-mono-tech text-xs font-bold tracking-wider text-emerald-200 shadow-lg hover:bg-emerald-900/90 whitespace-nowrap"
           >
             <KeyRound size={15} />
             <span>PRESS [F] OR CLICK TO SHATTER ESCAPE SEAL</span>
@@ -342,20 +508,22 @@ export const GameHud: React.FC<GameHudProps> = ({
           <button
             type="button"
             onClick={() => setDockCollapsed((v) => !v)}
-            className="pointer-events-auto mb-1.5 flex items-center gap-1 rounded-t-md border border-b-0 border-indigo-400/30 bg-[#0b091a]/92 px-3 py-0.5 text-[10px] font-mono-tech tracking-wider text-slate-300 hover:text-cyan-200"
+            className="pointer-events-auto mb-1 flex items-center gap-1 rounded-t-lg border border-b-0 border-indigo-400/30 bg-[#0b091a]/94 px-3 py-0.5 text-[10px] font-mono-tech tracking-wider text-slate-300 hover:text-cyan-200"
           >
             {dockCollapsed ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             <span>{dockCollapsed ? 'SHOW HUD (H)' : 'HIDE HUD (H)'}</span>
           </button>
 
           {!dockCollapsed && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-4 rounded-xl border border-indigo-400/25 bg-[#090816]/92 px-4 py-2.5 shadow-2xl">
-              <div className="flex items-center gap-2">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-4 rounded-xl border border-indigo-400/30 bg-[#090816]/94 px-4 py-2.5 shadow-2xl">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <SkillButton
                   label="SLASH"
                   hotkey="LMB/J"
                   cooldown={hud.cooldowns.melee}
-                  accent="border-cyan-400/50 text-cyan-200"
+                  spiritCost={0}
+                  currentSpirit={hud.spirit}
+                  accent="border-cyan-400/55 text-cyan-200"
                   icon={<Swords size={15} />}
                   onClick={() => onTriggerSkill('melee')}
                 />
@@ -363,7 +531,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   label="FIRE WAVE"
                   hotkey="RMB/K"
                   cooldown={hud.cooldowns.fire}
-                  accent="border-orange-400/50 text-orange-200"
+                  spiritCost={28}
+                  currentSpirit={hud.spirit}
+                  accent="border-orange-400/55 text-orange-200"
                   icon={<Flame size={15} />}
                   onClick={() => onTriggerSkill('fire')}
                 />
@@ -371,15 +541,39 @@ export const GameHud: React.FC<GameHudProps> = ({
                   label="KUNAI"
                   hotkey="E/L"
                   cooldown={hud.cooldowns.ranged}
-                  accent="border-violet-400/50 text-violet-200"
+                  spiritCost={14}
+                  currentSpirit={hud.spirit}
+                  accent="border-violet-400/55 text-violet-200"
                   icon={<Sparkles size={15} />}
                   onClick={() => onTriggerSkill('ranged')}
+                />
+                <SkillButton
+                  label="TEMPEST"
+                  hotkey="Q"
+                  cooldown={hud.cooldowns.tempest}
+                  spiritCost={32}
+                  currentSpirit={hud.spirit}
+                  accent="border-amber-400/60 text-amber-200"
+                  icon={<Zap size={15} />}
+                  onClick={() => onTriggerSkill('tempest')}
+                />
+                <SkillButton
+                  label="AEGIS"
+                  hotkey="R"
+                  cooldown={hud.cooldowns.aegis}
+                  spiritCost={36}
+                  currentSpirit={hud.spirit}
+                  accent="border-emerald-400/60 text-emerald-200"
+                  icon={<ShieldPlus size={15} />}
+                  onClick={() => onTriggerSkill('aegis')}
                 />
                 <SkillButton
                   label="SHUNPO"
                   hotkey="SPACE"
                   cooldown={hud.cooldowns.dash}
-                  accent="border-sky-400/50 text-sky-200"
+                  spiritCost={0}
+                  currentSpirit={hud.spirit}
+                  accent="border-sky-400/55 text-sky-200"
                   icon={<Wind size={15} />}
                   onClick={() => onTriggerSkill('dash')}
                 />
@@ -423,6 +617,8 @@ interface SkillButtonProps {
   label: string;
   hotkey: string;
   cooldown: number;
+  spiritCost: number;
+  currentSpirit: number;
   accent: string;
   icon: React.ReactNode;
   onClick: () => void;
@@ -432,32 +628,40 @@ const SkillButton: React.FC<SkillButtonProps> = ({
   label,
   hotkey,
   cooldown,
+  spiritCost,
+  currentSpirit,
   accent,
   icon,
   onClick,
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`relative flex items-center gap-2 overflow-hidden rounded-lg border bg-[#131029] px-2.5 py-1.5 text-left transition-transform active:scale-95 whitespace-nowrap shrink-0 ${accent}`}
-  >
-    {cooldown > 0 && (
-      <div
-        className="absolute inset-0 bg-black/65"
-        style={{ height: `${cooldown * 100}%` }}
-      />
-    )}
-    <span className="relative z-10">{icon}</span>
-    <span className="relative z-10 leading-tight">
-      <span className="block text-[10px] font-bold tracking-wider">
-        {label}
+}) => {
+  const lackingSpirit = spiritCost > 0 && currentSpirit < spiritCost;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative flex items-center gap-2 overflow-hidden rounded-lg border bg-[#131029] px-2.5 py-1.5 text-left transition-all hover:bg-[#191536] active:scale-95 whitespace-nowrap shrink-0 ${accent} ${
+        lackingSpirit ? 'opacity-60' : ''
+      }`}
+    >
+      {cooldown > 0 && (
+        <div
+          className="absolute inset-x-0 bottom-0 bg-black/70"
+          style={{ height: `${cooldown * 100}%` }}
+        />
+      )}
+      <span className="relative z-10">{icon}</span>
+      <span className="relative z-10 leading-tight">
+        <span className="block text-[10px] font-bold tracking-wider">
+          {label}
+        </span>
+        <span className="block font-mono-tech text-[9px] text-slate-400 tabular-nums">
+          {hotkey}
+          {spiritCost > 0 ? ` · ${spiritCost}SP` : ''}
+        </span>
       </span>
-      <span className="block font-mono-tech text-[9px] text-slate-400">
-        {hotkey}
-      </span>
-    </span>
-  </button>
-);
+    </button>
+  );
+};
 
 const AdaptMiniBar: React.FC<{
   label: string;
@@ -479,5 +683,68 @@ const AdaptMiniBar: React.FC<{
     <div className="mt-0.5 text-[9px] text-amber-300/90">
       RES {Math.round(resist * 100)}%
     </div>
+  </div>
+);
+
+const STATUS_META: Record<
+  StatusEffectType,
+  { label: string; text: string; bar: string; border: string; bg: string }
+> = {
+  burn: {
+    label: 'BURN',
+    text: 'text-orange-300',
+    bar: 'bg-gradient-to-r from-orange-600 to-amber-400',
+    border: 'border-orange-400/50',
+    bg: 'bg-orange-950/60',
+  },
+  freeze: {
+    label: 'FREEZE',
+    text: 'text-sky-300',
+    bar: 'bg-gradient-to-r from-cyan-500 to-sky-300',
+    border: 'border-sky-400/50',
+    bg: 'bg-sky-950/60',
+  },
+  stun: {
+    label: 'STUN',
+    text: 'text-amber-200',
+    bar: 'bg-gradient-to-r from-amber-500 to-yellow-300',
+    border: 'border-amber-400/60',
+    bg: 'bg-amber-950/60',
+  },
+};
+
+const StatusEffectsStrip: React.FC<{ statuses: ActiveStatusEffect[] }> = ({
+  statuses,
+}) => (
+  <div className="flex flex-wrap gap-1.5 pt-0.5">
+    {statuses.map((st) => {
+      const meta = STATUS_META[st.type];
+      const pct = Math.max(
+        4,
+        Math.min(100, (st.remaining / Math.max(0.1, st.duration)) * 100),
+      );
+      return (
+        <div
+          key={st.type}
+          className={`min-w-[74px] flex-1 rounded-md border px-1.5 py-1 font-mono-tech tabular-nums ${meta.border} ${meta.bg}`}
+        >
+          <div className="flex items-center justify-between gap-1 text-[9px] font-bold">
+            <span className={`inline-flex items-center gap-0.5 ${meta.text}`}>
+              {st.type === 'burn' && <Flame size={10} />}
+              {st.type === 'freeze' && <Snowflake size={10} />}
+              {st.type === 'stun' && <Zap size={10} />}
+              <span>{meta.label}</span>
+            </span>
+            <span className="text-slate-100">{st.remaining.toFixed(1)}s</span>
+          </div>
+          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-sm bg-slate-950/90">
+            <div
+              className={`h-full transition-[width] duration-100 linear ${meta.bar}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+      );
+    })}
   </div>
 );

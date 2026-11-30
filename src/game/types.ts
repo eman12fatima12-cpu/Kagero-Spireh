@@ -1,4 +1,49 @@
-export type GeneratorStyle = 'dungeon' | 'maze' | 'cave' | 'serpent';
+export type GeneratorStyle =
+  | 'dungeon'
+  | 'maze'
+  | 'cave'
+  | 'serpent'
+  | 'arena'
+  | 'catacombs'
+  | 'citadel'
+  | 'spiral';
+
+export type CameraMode = 'isometric' | 'heroic' | 'overhead' | 'orbit';
+
+export type HeroPerkId = 'blade_master' | 'pyro_alchemist' | 'phantom_strider';
+
+export const CAMERA_MODES: { id: CameraMode; label: string; short: string }[] = [
+  { id: 'isometric', label: 'Action Iso', short: 'Iso' },
+  { id: 'heroic', label: 'Heroic Chase', short: 'Chase' },
+  { id: 'overhead', label: 'Tactical Top', short: 'Top' },
+  { id: 'orbit', label: 'Free Orbit', short: 'Orbit' },
+];
+
+export const HERO_PERKS: {
+  id: HeroPerkId;
+  label: string;
+  desc: string;
+  accent: string;
+}[] = [
+  {
+    id: 'blade_master',
+    label: 'Blade Master',
+    desc: '+22% Slash DMG & wider combo stun',
+    accent: 'border-cyan-400/60 text-cyan-200',
+  },
+  {
+    id: 'pyro_alchemist',
+    label: 'Arcane Alchemist',
+    desc: '+25% Fire/Tempest DMG & longer status',
+    accent: 'border-orange-400/60 text-orange-200',
+  },
+  {
+    id: 'phantom_strider',
+    label: 'Phantom Strider',
+    desc: '+16% Speed, faster Spirit & cooldowns',
+    accent: 'border-emerald-400/60 text-emerald-200',
+  },
+];
 
 export type VisualThemeId =
   | 'auto'
@@ -227,7 +272,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x14263b,
     keyLightColor: 0xe0f2fe,
     petalColor: 0xbae6fd,
-    defaultStyle: 'cave',
+    defaultStyle: 'catacombs',
   },
   {
     level: 7,
@@ -240,7 +285,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x1d1b38,
     keyLightColor: 0xeef2ff,
     petalColor: 0xa5b4fc,
-    defaultStyle: 'maze',
+    defaultStyle: 'citadel',
   },
   {
     level: 8,
@@ -253,7 +298,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x29152e,
     keyLightColor: 0xffe4f3,
     petalColor: 0xf9a8d4,
-    defaultStyle: 'serpent',
+    defaultStyle: 'spiral',
   },
   {
     level: 9,
@@ -266,7 +311,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x2b100b,
     keyLightColor: 0xffedd5,
     petalColor: 0xfb923c,
-    defaultStyle: 'cave',
+    defaultStyle: 'arena',
   },
   {
     level: 10,
@@ -279,7 +324,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x132038,
     keyLightColor: 0xe0f7ff,
     petalColor: 0x67e8f9,
-    defaultStyle: 'dungeon',
+    defaultStyle: 'citadel',
   },
   {
     level: 11,
@@ -292,7 +337,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x0f291e,
     keyLightColor: 0xd1fae5,
     petalColor: 0x34d399,
-    defaultStyle: 'maze',
+    defaultStyle: 'catacombs',
   },
   {
     level: 12,
@@ -305,7 +350,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x2b1f0d,
     keyLightColor: 0xfef3c7,
     petalColor: 0xfde047,
-    defaultStyle: 'serpent',
+    defaultStyle: 'arena',
   },
   {
     level: 13,
@@ -318,7 +363,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x1b1429,
     keyLightColor: 0xf3e8ff,
     petalColor: 0xd8b4fe,
-    defaultStyle: 'dungeon',
+    defaultStyle: 'spiral',
   },
   {
     level: 14,
@@ -331,7 +376,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x221033,
     keyLightColor: 0xfdf4ff,
     petalColor: 0xf0abfc,
-    defaultStyle: 'maze',
+    defaultStyle: 'citadel',
   },
   {
     level: 15,
@@ -344,7 +389,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     hemiGround: 0x240d1d,
     keyLightColor: 0xffe4e6,
     petalColor: 0xfb7185,
-    defaultStyle: 'serpent',
+    defaultStyle: 'arena',
   },
 ];
 
@@ -383,6 +428,22 @@ export interface AdaptationState {
   activeDirectives: string[];
 }
 
+export type StatusEffectType = 'burn' | 'freeze' | 'stun';
+
+export interface ActiveStatusEffect {
+  type: StatusEffectType;
+  remaining: number;
+  duration: number;
+}
+
+export interface EnemyTargetHudInfo {
+  name: string;
+  archetype: EnemyArchetype;
+  hp: number;
+  maxHp: number;
+  statuses: ActiveStatusEffect[];
+}
+
 export interface EnemyRadarDot {
   x: number;
   z: number;
@@ -406,6 +467,7 @@ export interface BossHudInfo {
   hp: number;
   maxHp: number;
   enraged: boolean;
+  statuses: ActiveStatusEffect[];
 }
 
 export const BOSS_FLOORS = new Set<number>([3, 5, 6, 9, 10, 12, 15]);
@@ -414,6 +476,8 @@ export interface HudSnapshot {
   status: GameStatus;
   playerName: string;
   visualTheme: VisualThemeId;
+  cameraMode: CameraMode;
+  heroPerk: HeroPerkId;
   floor: number;
   maxFloors: number;
   levelName: string;
@@ -430,8 +494,11 @@ export interface HudSnapshot {
   powerBonusPct: number;
   relicsCollected: number;
   comboCount: number;
+  aegisActive: boolean;
   enemiesAlive: number;
   enemiesTotal: number;
+  playerStatuses: ActiveStatusEffect[];
+  targetEnemy: EnemyTargetHudInfo | null;
   boss: BossHudInfo | null;
   damagePopups: DamagePopup[];
   portalUnlocked: boolean;
@@ -445,6 +512,8 @@ export interface HudSnapshot {
     fire: number;
     ranged: number;
     dash: number;
+    tempest: number;
+    aegis: number;
   };
   profile: PlayerProfile;
   adaptation: AdaptationState;

@@ -33,19 +33,26 @@ import {
   hasLineOfSight,
 } from './pathfinding';
 import {
+  ActiveStatusEffect,
   AdaptationState,
   BOSS_FLOORS,
   BossHudInfo,
+  CAMERA_MODES,
+  CameraMode,
   DamagePopup,
   DamageType,
   EnemyArchetype,
   EnemyState,
+  EnemyTargetHudInfo,
   GameStatus,
   GeneratorStyle,
   GridPoint,
+  HERO_PERKS,
+  HeroPerkId,
   HudSnapshot,
   LEVEL_THEMES,
   PlayerProfile,
+  StatusEffectType,
   VISUAL_THEMES,
   VisualThemeId,
 } from './types';
@@ -74,6 +81,14 @@ const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+interface StatusRuntime {
+  remaining: number;
+  duration: number;
+  tickTimer: number;
+}
+
+type StatusMap = Partial<Record<StatusEffectType, StatusRuntime>>;
+
 interface EnemyEntity {
   id: number;
   archetype: EnemyArchetype;
@@ -93,6 +108,8 @@ interface EnemyEntity {
   windupDuration: number;
   hasTelegraphed: boolean;
   hitFlashTimer: number;
+  statuses: StatusMap;
+  statusParticleTimer: number;
   patrolTarget: GridPoint;
   path: GridPoint[];
   pathTimer: number;
@@ -133,6 +150,10 @@ interface ProjectileEntity {
   damage: number;
   damageType: DamageType;
   life: number;
+  statusEffect?: {
+    type: StatusEffectType;
+    duration: number;
+  };
 }
 
 interface SlashVfx {
@@ -222,6 +243,10 @@ export class SmartDungeonEngine {
   private status: GameStatus = 'title';
   private playerName = 'Kagero';
   private visualTheme: VisualThemeId = 'auto';
+  private cameraMode: CameraMode = 'isometric';
+  private heroPerk: HeroPerkId = 'blade_master';
+  private cameraZoom = 1.0;
+  private orbitYaw = 0.0;
   private floor = 1;
   private startingFloor = 1;
   private seed = 40921;
@@ -255,13 +280,21 @@ export class SmartDungeonEngine {
   private comboResetTimer = 0;
   private swingAnimTimer = 0;
   private invulnTimer = 0;
+  private aegisTimer = 0;
   private dashTimer = 0;
   private dashDir = new THREE.Vector3();
+  private playerStatuses: StatusMap = {};
+  private stunImmuneTimer = 0;
+  private playerStatusParticleTimer = 0;
+  private lastTargetEnemyId: number | null = null;
+  private targetEnemyTimer = 0;
 
   private cdMelee = 0;
   private cdFire = 0;
   private cdRanged = 0;
   private cdDash = 0;
+  private cdTempest = 0;
+  private cdAegis = 0;
 
   // Camera & Juice
   private camPos = new THREE.Vector3(0, 11.2, 11.6);
@@ -500,6 +533,18 @@ export class SmartDungeonEngine {
       if (savedTheme && VISUAL_THEMES.some((t) => t.id === savedTheme)) {
         this.visualTheme = savedTheme;
       }
+      const savedCamera = localStorage.getItem(
+        'kagero_camera_mode',
+      ) as CameraMode | null;
+      if (savedCamera && CAMERA_MODES.some((c) => c.id === savedCamera)) {
+        this.cameraMode = savedCamera;
+      }
+      const savedPerk = localStorage.getItem(
+        'kagero_hero_perk',
+      ) as HeroPerkId | null;
+      if (savedPerk && HERO_PERKS.some((p) => p.id === savedPerk)) {
+        this.heroPerk = savedPerk;
+      }
       const savedBest = Number(localStorage.getItem('kagero_best_score') || '0');
       if (Number.isFinite(savedBest) && savedBest > 0) {
         this.bestScore = Math.floor(savedBest);
@@ -563,6 +608,14 @@ export class SmartDungeonEngine {
     }
     this.enemies = [];
     this.torchLights = [];
+    this.playerStatuses = {};
+    this.stunImmuneTimer = 0;
+    this.playerStatusParticleTimer = 0;
+    this.aegisTimer = 0;
+    this.cdTempest = 0;
+    this.cdAegis = 0;
+    this.lastTargetEnemyId = null;
+    this.targetEnemyTimer = 0;
 
     for (const p of this.projectiles) {
       this.fxGroup.remove(p.mesh);
@@ -888,6 +941,8 @@ export class SmartDungeonEngine {
         windupDuration: isBoss ? 0.62 : arch === 'astral_golem' ? 0.68 : 0.48,
         hasTelegraphed: false,
         hitFlashTimer: 0,
+        statuses: {},
+        statusParticleTimer: 0,
         patrolTarget: { x: pt.x, z: pt.z },
         path: [],
         pathTimer: 0.1 + idx * 0.1,
@@ -1050,13 +1105,61 @@ export class SmartDungeonEngine {
     }
   }
 
+  public setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+    try {
+      localStorage.setItem('kagero_camera_mode', mode);
+    } catch {
+      // Ignore storage errors
+    }
+    const label = CAMERA_MODES.find((c) => c.id === mode)?.label ?? mode;
+    if (this.status === 'playing') {
+      this.spawnPopup(this.playerPos, `CAM: ${label.toUpperCase()}`, 'relic');
+    }
+    this.pushHudSnapshot();
+  }
+
+  public cycleCameraMode(): void {
+    const idx = CAMERA_MODES.findIndex((c) => c.id === this.cameraMode);
+    const next = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length].id;
+    this.setCameraMode(next);
+  }
+
+  public adjustCameraZoom(delta: number): void {
+    this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + delta, 0.72, 1.48);
+  }
+
+  public rotateOrbit(deltaRad: number): void {
+    this.orbitYaw += deltaRad;
+    if (this.cameraMode !== 'orbit') {
+      this.setCameraMode('orbit');
+    }
+  }
+
+  public setHeroPerk(perk: HeroPerkId): void {
+    this.heroPerk = perk;
+    try {
+      localStorage.setItem('kagero_hero_perk', perk);
+    } catch {
+      // Ignore storage errors
+    }
+    this.pushHudSnapshot();
+  }
+
   public setTouchMove(vx: number, vz: number): void {
     this.touchMoveX = THREE.MathUtils.clamp(vx, -1, 1);
     this.touchMoveZ = THREE.MathUtils.clamp(vz, -1, 1);
   }
 
   public triggerSkillFromUi(
-    skill: 'melee' | 'fire' | 'ranged' | 'dash' | 'interact',
+    skill:
+      | 'melee'
+      | 'fire'
+      | 'ranged'
+      | 'dash'
+      | 'tempest'
+      | 'aegis'
+      | 'interact',
   ): void {
     if (this.status !== 'playing') return;
     if (skill === 'melee') {
@@ -1070,6 +1173,10 @@ export class SmartDungeonEngine {
       this.performSpiritKunai();
     } else if (skill === 'dash') {
       this.performDash();
+    } else if (skill === 'tempest') {
+      this.performTempestNova();
+    } else if (skill === 'aegis') {
+      this.performAegisWard();
     } else if (skill === 'interact') {
       this.tryBreakEscapeSeal();
     }
@@ -1157,17 +1264,34 @@ export class SmartDungeonEngine {
     e.preventDefault();
   };
 
+  private onContextRestored = (): void => {
+    this.onResize();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.onBlur();
+    }
+  };
+
   private bindEvents(): void {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('wheel', this.onWheel, { passive: true });
     canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
+
+  private onWheel = (e: WheelEvent): void => {
+    this.adjustCameraZoom(e.deltaY > 0 ? 0.08 : -0.08);
+  };
 
   private onResize = (): void => {
     if (this.disposed) return;
@@ -1247,6 +1371,12 @@ export class SmartDungeonEngine {
     } else if (e.code === 'KeyE' || e.code === 'KeyL') {
       this.aimTowardMouseOrEnemy();
       this.performSpiritKunai();
+    } else if (e.code === 'KeyQ') {
+      this.performTempestNova();
+    } else if (e.code === 'KeyR') {
+      this.performAegisWard();
+    } else if (e.code === 'KeyC') {
+      this.cycleCameraMode();
     } else if (e.code === 'KeyF') {
       this.tryBreakEscapeSeal();
     }
@@ -1289,8 +1419,8 @@ export class SmartDungeonEngine {
   }
 
   private performMelee(): void {
-    if (this.cdMelee > 0) return;
-    this.cdMelee = 0.3;
+    if (this.cdMelee > 0 || this.playerStatuses.stun) return;
+    this.cdMelee = this.heroPerk === 'blade_master' ? 0.25 : 0.3;
     this.comboStep = (this.comboStep + 1) % 3;
     this.swingAnimTimer = 0.24;
     soundEngine.playSlash(this.comboStep);
@@ -1320,7 +1450,11 @@ export class SmartDungeonEngine {
       endScale: 1.38,
     });
 
-    const baseDmg = this.comboStep === 2 ? 34 : 24;
+    const perkMeleeMult = this.heroPerk === 'blade_master' ? 1.22 : 1;
+    const baseDmg = Math.round(
+      (this.comboStep === 2 ? 34 : 24) * perkMeleeMult,
+    );
+    const stunDur = this.heroPerk === 'blade_master' ? 1.85 : 1.4;
     let landed = false;
     const fx = Math.sin(this.playerFacing);
     const fz = Math.cos(this.playerFacing);
@@ -1334,6 +1468,9 @@ export class SmartDungeonEngine {
         const dot = dist > 0.01 ? (dx * fx + dz * fz) / dist : 1;
         if (dot > 0.12 || dist < 1.5) {
           this.damageEnemy(en, baseDmg, 'melee');
+          if (this.comboStep === 2 && en.hp > 0) {
+            this.applyEnemyStatus(en, 'stun', stunDur);
+          }
           en.vel.x += (dx / Math.max(0.2, dist)) * 7.5;
           en.vel.z += (dz / Math.max(0.2, dist)) * 7.5;
           landed = true;
@@ -1353,7 +1490,7 @@ export class SmartDungeonEngine {
   }
 
   private performFireWave(): void {
-    if (this.cdFire > 0 || this.spirit < 28) return;
+    if (this.cdFire > 0 || this.spirit < 28 || this.playerStatuses.stun) return;
     this.spirit -= 28;
     this.cdFire = 1.45;
     this.swingAnimTimer = 0.28;
@@ -1381,12 +1518,17 @@ export class SmartDungeonEngine {
 
     this.spawnBurst(this.playerPos, 0xf97316, 22, 8.5);
 
+    const fireDmg = this.heroPerk === 'pyro_alchemist' ? 52 : 42;
+    const burnDur = this.heroPerk === 'pyro_alchemist' ? 5.6 : 4.2;
     let hitAny = false;
     for (const en of this.enemies) {
       if (en.hp <= 0) continue;
       const dist = en.pos.distanceTo(this.playerPos);
       if (dist <= 5.4) {
-        this.damageEnemy(en, 42, 'fire');
+        this.damageEnemy(en, fireDmg, 'fire');
+        if (en.hp > 0) {
+          this.applyEnemyStatus(en, 'burn', burnDur);
+        }
         const dx = en.pos.x - this.playerPos.x;
         const dz = en.pos.z - this.playerPos.z;
         en.vel.x += (dx / Math.max(0.2, dist)) * 9;
@@ -1401,7 +1543,7 @@ export class SmartDungeonEngine {
   }
 
   private performSpiritKunai(): void {
-    if (this.cdRanged > 0 || this.spirit < 14) return;
+    if (this.cdRanged > 0 || this.spirit < 14 || this.playerStatuses.stun) return;
     this.spirit -= 14;
     this.cdRanged = 0.55;
     recordPlayerAction(this.profile, 'ranged', 1);
@@ -1423,6 +1565,7 @@ export class SmartDungeonEngine {
       Math.cos(this.playerFacing) * speed,
     );
 
+    const freezeDur = this.heroPerk === 'pyro_alchemist' ? 4.8 : 3.5;
     this.projectiles.push({
       mesh,
       pos,
@@ -1431,12 +1574,13 @@ export class SmartDungeonEngine {
       damage: 26,
       damageType: 'ranged',
       life: 1.5,
+      statusEffect: { type: 'freeze', duration: freezeDur },
     });
   }
 
   private performDash(): void {
-    if (this.cdDash > 0) return;
-    this.cdDash = 0.9;
+    if (this.cdDash > 0 || this.playerStatuses.stun) return;
+    this.cdDash = this.heroPerk === 'phantom_strider' ? 0.7 : 0.9;
     this.dashTimer = 0.18;
     this.invulnTimer = 0.28;
     recordPlayerAction(this.profile, 'dash', 1);
@@ -1449,9 +1593,10 @@ export class SmartDungeonEngine {
     if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) mx -= 1;
     if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) mx += 1;
 
-    const len = Math.hypot(mx, mz);
+    const worldMove = this.cameraRelativeMove(mx, mz);
+    const len = Math.hypot(worldMove.x, worldMove.z);
     if (len > 0.08) {
-      this.dashDir.set(mx / len, 0, mz / len);
+      this.dashDir.set(worldMove.x / len, 0, worldMove.z / len);
       this.playerFacing = Math.atan2(this.dashDir.x, this.dashDir.z);
     } else {
       this.dashDir.set(
@@ -1462,6 +1607,297 @@ export class SmartDungeonEngine {
     }
 
     this.spawnBurst(this.playerPos, 0x38bdf8, 12, 5.5);
+  }
+
+  private performTempestNova(): void {
+    if (this.cdTempest > 0 || this.spirit < 32 || this.playerStatuses.stun) return;
+    this.spirit -= 32;
+    this.cdTempest = this.heroPerk === 'phantom_strider' ? 2.75 : 3.5;
+    this.swingAnimTimer = 0.28;
+    recordPlayerAction(this.profile, 'fire', 1);
+    soundEngine.playTempest();
+    this.shakeStrength = Math.max(this.shakeStrength, 0.48);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(this.fireRingGeo, ringMat);
+    ringMesh.position.set(this.playerPos.x, 0.28, this.playerPos.z);
+    this.fxGroup.add(ringMesh);
+    this.slashVfx.push({
+      mesh: ringMesh,
+      life: 0.4,
+      maxLife: 0.4,
+      startScale: 0.3,
+      endScale: 1.55,
+    });
+
+    this.spawnBurst(this.playerPos, 0xfbbf24, 26, 9.5);
+
+    const dmg = this.heroPerk === 'pyro_alchemist' ? 48 : 38;
+    const stunDur = this.heroPerk === 'pyro_alchemist' ? 2.3 : 1.8;
+    let hitAny = false;
+    for (const en of this.enemies) {
+      if (en.hp <= 0) continue;
+      const dist = en.pos.distanceTo(this.playerPos);
+      if (dist <= 5.9) {
+        this.damageEnemy(en, dmg, 'fire');
+        if (en.hp > 0) {
+          this.applyEnemyStatus(en, 'stun', stunDur);
+        }
+        const dx = en.pos.x - this.playerPos.x;
+        const dz = en.pos.z - this.playerPos.z;
+        en.vel.x += (dx / Math.max(0.2, dist)) * 10.5;
+        en.vel.z += (dz / Math.max(0.2, dist)) * 10.5;
+        hitAny = true;
+      }
+    }
+    if (hitAny) {
+      this.hitstopTimer = 0.065;
+      soundEngine.playHit(true);
+    }
+  }
+
+  private performAegisWard(): void {
+    if (this.cdAegis > 0 || this.spirit < 36) return;
+    this.spirit -= 36;
+    this.cdAegis = this.heroPerk === 'phantom_strider' ? 5.5 : 7.0;
+    this.aegisTimer = 2.2;
+    this.invulnTimer = Math.max(this.invulnTimer, 2.2);
+    this.stunImmuneTimer = Math.max(this.stunImmuneTimer, 4.5);
+    this.playerStatuses = {};
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 28);
+    soundEngine.playAegis();
+
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const shieldMesh = new THREE.Mesh(this.fireRingGeo, shieldMat);
+    shieldMesh.position.set(this.playerPos.x, 0.45, this.playerPos.z);
+    this.fxGroup.add(shieldMesh);
+    this.slashVfx.push({
+      mesh: shieldMesh,
+      life: 0.42,
+      maxLife: 0.42,
+      startScale: 0.3,
+      endScale: 1.05,
+    });
+
+    this.spawnBurst(this.playerPos, 0x34d399, 24, 7.5);
+    this.spawnPopup(this.playerPos, 'AEGIS +28 HP', 'heal');
+  }
+
+  private cameraRelativeMove(ix: number, iz: number): { x: number; z: number } {
+    if (this.cameraMode === 'isometric' || this.cameraMode === 'overhead') {
+      return { x: ix, z: iz };
+    }
+    const fdx = this.camLook.x - this.camPos.x;
+    const fdz = this.camLook.z - this.camPos.z;
+    const flen = Math.hypot(fdx, fdz);
+    if (flen < 0.01) return { x: ix, z: iz };
+    const fx = fdx / flen;
+    const fz = fdz / flen;
+    const rx = -fz;
+    const rz = fx;
+    return {
+      x: ix * rx + -iz * fx,
+      z: ix * rz + -iz * fz,
+    };
+  }
+
+  private getEnemyDisplayName(en: EnemyEntity): string {
+    if (en.bossName) return en.bossName;
+    if (en.archetype === 'oni_vanguard') return 'Oni Vanguard';
+    if (en.archetype === 'kitsune_caster') return 'Kitsune Caster';
+    return 'Astral Golem';
+  }
+
+  private serializeStatuses(map: StatusMap): ActiveStatusEffect[] {
+    const order: StatusEffectType[] = ['stun', 'freeze', 'burn'];
+    const list: ActiveStatusEffect[] = [];
+    for (const type of order) {
+      const entry = map[type];
+      if (entry && entry.remaining > 0) {
+        list.push({
+          type,
+          remaining: Number(entry.remaining.toFixed(1)),
+          duration: entry.duration,
+        });
+      }
+    }
+    return list;
+  }
+
+  private applyEnemyStatus(
+    en: EnemyEntity,
+    type: StatusEffectType,
+    duration: number,
+  ): void {
+    if (en.hp <= 0) return;
+    const effectiveDuration =
+      type === 'stun' && en.isBoss ? duration * 0.65 : duration;
+    const prev = en.statuses[type];
+    en.statuses[type] = {
+      remaining: Math.max(prev?.remaining ?? 0, effectiveDuration),
+      duration: Math.max(prev?.duration ?? 0, effectiveDuration),
+      tickTimer: prev ? prev.tickTimer : 0.6,
+    };
+
+    if (type === 'stun') {
+      en.windupTimer = 0;
+      (en.rig.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+      if (en.state === 'ATTACK') {
+        en.state = 'CHASE';
+      }
+    }
+
+    soundEngine.playStatusEffect(type);
+    const label =
+      type === 'burn' ? 'BURN!' : type === 'freeze' ? 'FROZEN!' : 'STUN!';
+    const color =
+      type === 'burn' ? 0xf97316 : type === 'freeze' ? 0x38bdf8 : 0xfbbf24;
+    this.spawnBurst(en.pos, color, 8, 4.5);
+    if (!prev || prev.remaining < effectiveDuration * 0.45) {
+      this.spawnPopup(
+        en.pos,
+        label,
+        type === 'burn' ? 'crit' : type === 'stun' ? 'relic' : 'hit',
+      );
+    }
+  }
+
+  private applyPlayerStatus(type: StatusEffectType, duration: number): void {
+    if (this.status !== 'playing' || this.dashTimer > 0) return;
+    if (type === 'stun' && this.stunImmuneTimer > 0) return;
+
+    const prev = this.playerStatuses[type];
+    this.playerStatuses[type] = {
+      remaining: Math.max(prev?.remaining ?? 0, duration),
+      duration: Math.max(prev?.duration ?? 0, duration),
+      tickTimer: prev ? prev.tickTimer : 0.6,
+    };
+
+    if (type === 'stun') {
+      this.stunImmuneTimer = 4.0;
+    }
+
+    soundEngine.playStatusEffect(type);
+    const label =
+      type === 'burn'
+        ? 'BURNING!'
+        : type === 'freeze'
+          ? 'FROZEN!'
+          : 'STUNNED!';
+    const color =
+      type === 'burn' ? 0xf97316 : type === 'freeze' ? 0x38bdf8 : 0xfbbf24;
+    this.spawnBurst(this.playerPos, color, 10, 4.8);
+    this.spawnPopup(this.playerPos, label, 'hurt');
+  }
+
+  private updatePlayerStatuses(dt: number): void {
+    this.stunImmuneTimer = Math.max(0, this.stunImmuneTimer - dt);
+    this.playerStatusParticleTimer = Math.max(
+      0,
+      this.playerStatusParticleTimer - dt,
+    );
+
+    const burn = this.playerStatuses.burn;
+    if (burn) {
+      burn.remaining -= dt;
+      burn.tickTimer -= dt;
+      if (burn.tickTimer <= 0 && burn.remaining > 0) {
+        burn.tickTimer = 0.65;
+        this.playerHp = Math.max(0, this.playerHp - 4);
+        this.spawnBurst(this.playerPos, 0xf97316, 6, 3.6);
+        this.spawnPopup(this.playerPos, 'BURN -4', 'hurt');
+        if (this.playerHp <= 0) {
+          this.status = 'gameover';
+          this.heldKeys.clear();
+          this.pushHudSnapshot();
+          return;
+        }
+      }
+      if (burn.remaining <= 0) {
+        delete this.playerStatuses.burn;
+      }
+    }
+
+    if (this.playerStatuses.freeze) {
+      this.playerStatuses.freeze.remaining -= dt;
+      if (this.playerStatuses.freeze.remaining <= 0) {
+        delete this.playerStatuses.freeze;
+      }
+    }
+
+    if (this.playerStatuses.stun) {
+      this.playerStatuses.stun.remaining -= dt;
+      if (this.playerStatuses.stun.remaining <= 0) {
+        delete this.playerStatuses.stun;
+      }
+    }
+
+    if (this.playerStatusParticleTimer <= 0) {
+      if (this.playerStatuses.stun) {
+        this.spawnBurst(this.playerPos, 0xfbbf24, 3, 2.5);
+        this.playerStatusParticleTimer = 0.25;
+      } else if (this.playerStatuses.burn) {
+        this.spawnBurst(this.playerPos, 0xf97316, 3, 2.5);
+        this.playerStatusParticleTimer = 0.28;
+      } else if (this.playerStatuses.freeze) {
+        this.spawnBurst(this.playerPos, 0x38bdf8, 3, 2.2);
+        this.playerStatusParticleTimer = 0.3;
+      }
+    }
+  }
+
+  private handleEnemyKilled(en: EnemyEntity): void {
+    en.statuses = {};
+    const killPts =
+      (en.isBoss ? 520 : en.archetype === 'astral_golem' ? 280 : 140) +
+      this.comboCount * 15;
+    this.addScore(killPts);
+    recordPlayerAction(this.profile, 'kill', 1);
+    this.spirit = Math.min(this.maxSpirit, this.spirit + 16);
+    this.spawnBurst(
+      en.pos,
+      en.isBoss ? 0xfbbf24 : 0xf43f5e,
+      en.isBoss ? 34 : 20,
+      9.0,
+    );
+    en.rig.root.visible = false;
+
+    // Drop Vitality or Spirit loot orb(s)
+    const dropCount = en.isBoss ? 3 : 1;
+    for (let d = 0; d < dropCount; d++) {
+      const kind: 'vital' | 'spirit' =
+        d === 0 && (this.playerHp < this.playerMaxHp * 0.82 || Math.random() < 0.45)
+          ? 'vital'
+          : 'spirit';
+      const orbMesh = new THREE.Mesh(
+        this.lootOrbGeo,
+        kind === 'vital' ? this.vitalOrbMat : this.spiritOrbMat,
+      );
+      const pos = en.pos.clone();
+      pos.x += (d - (dropCount - 1) / 2) * 0.85;
+      pos.y = 0.55;
+      orbMesh.position.copy(pos);
+      this.fxGroup.add(orbMesh);
+      this.lootOrbs.push({
+        mesh: orbMesh,
+        pos,
+        kind,
+        life: 24,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
   }
 
   private damageEnemy(
@@ -1487,6 +1923,9 @@ export class SmartDungeonEngine {
     );
     en.hp = Math.max(0, en.hp - finalDmg);
     en.hitFlashTimer = 0.14;
+    this.lastTargetEnemyId = en.id;
+    this.targetEnemyTimer = 5.0;
+
     const baseSc = en.isBoss ? 1.55 : en.archetype === 'astral_golem' ? 1.3 : 1.0;
     en.rig.bodyGroup.scale.set(baseSc * 1.18, baseSc * 0.84, baseSc * 1.18);
 
@@ -1506,44 +1945,12 @@ export class SmartDungeonEngine {
     this.spawnBurst(en.pos, burstColor, isCrit ? 15 : 10, 6.2);
 
     if (en.hp <= 0) {
-      const killPts =
-        (en.isBoss ? 520 : en.archetype === 'astral_golem' ? 280 : 140) +
-        this.comboCount * 15;
-      this.addScore(killPts);
-      recordPlayerAction(this.profile, 'kill', 1);
-      this.spirit = Math.min(this.maxSpirit, this.spirit + 16);
-      this.spawnBurst(en.pos, en.isBoss ? 0xfbbf24 : 0xf43f5e, en.isBoss ? 34 : 20, 9.0);
-      en.rig.root.visible = false;
-
-      // Drop Vitality or Spirit loot orb(s)
-      const dropCount = en.isBoss ? 3 : 1;
-      for (let d = 0; d < dropCount; d++) {
-        const kind: 'vital' | 'spirit' =
-          d === 0 && (this.playerHp < this.playerMaxHp * 0.82 || Math.random() < 0.45)
-            ? 'vital'
-            : 'spirit';
-        const orbMesh = new THREE.Mesh(
-          this.lootOrbGeo,
-          kind === 'vital' ? this.vitalOrbMat : this.spiritOrbMat,
-        );
-        const pos = en.pos.clone();
-        pos.x += (d - (dropCount - 1) / 2) * 0.85;
-        pos.y = 0.55;
-        orbMesh.position.copy(pos);
-        this.fxGroup.add(orbMesh);
-        this.lootOrbs.push({
-          mesh: orbMesh,
-          pos,
-          kind,
-          life: 24,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
+      this.handleEnemyKilled(en);
     }
   }
 
-  private damagePlayer(amount: number): void {
-    if (this.invulnTimer > 0 || this.status !== 'playing') return;
+  private damagePlayer(amount: number): boolean {
+    if (this.invulnTimer > 0 || this.status !== 'playing') return false;
     this.invulnTimer = 0.55;
     this.playerHp = Math.max(0, this.playerHp - amount);
     recordPlayerAction(this.profile, 'hitTaken', amount);
@@ -1558,6 +1965,7 @@ export class SmartDungeonEngine {
       this.heldKeys.clear();
       this.pushHudSnapshot();
     }
+    return true;
   }
 
   private spawnBurst(
@@ -1682,10 +2090,22 @@ export class SmartDungeonEngine {
 
     if (this.status === 'title') {
       const angle = this.elapsed * 0.25;
-      const targetCamX = this.playerPos.x + Math.sin(angle) * 12.5;
-      const targetCamZ = this.playerPos.z + Math.cos(angle) * 12.5;
+      const radius =
+        this.cameraMode === 'heroic'
+          ? 8.5 * this.cameraZoom
+          : this.cameraMode === 'overhead'
+            ? 9.5 * this.cameraZoom
+            : 12.5 * this.cameraZoom;
+      const height =
+        this.cameraMode === 'heroic'
+          ? 4.0 * this.cameraZoom
+          : this.cameraMode === 'overhead'
+            ? 14.5 * this.cameraZoom
+            : 6.4 * this.cameraZoom;
+      const targetCamX = this.playerPos.x + Math.sin(angle) * radius;
+      const targetCamZ = this.playerPos.z + Math.cos(angle) * radius;
       this.camPos.x = THREE.MathUtils.damp(this.camPos.x, targetCamX, 4, dt);
-      this.camPos.y = THREE.MathUtils.damp(this.camPos.y, 6.4, 4, dt);
+      this.camPos.y = THREE.MathUtils.damp(this.camPos.y, height, 4, dt);
       this.camPos.z = THREE.MathUtils.damp(this.camPos.z, targetCamZ, 4, dt);
       this.camLook.set(this.playerPos.x, 1.25, this.playerPos.z);
       this.camera.position.copy(this.camPos);
@@ -1719,9 +2139,27 @@ export class SmartDungeonEngine {
     this.cdFire = Math.max(0, this.cdFire - dt);
     this.cdRanged = Math.max(0, this.cdRanged - dt);
     this.cdDash = Math.max(0, this.cdDash - dt);
+    this.cdTempest = Math.max(0, this.cdTempest - dt);
+    this.cdAegis = Math.max(0, this.cdAegis - dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.aegisTimer = Math.max(0, this.aegisTimer - dt);
     this.swingAnimTimer = Math.max(0, this.swingAnimTimer - dt);
-    this.spirit = Math.min(this.maxSpirit, this.spirit + dt * 11);
+    this.targetEnemyTimer = Math.max(0, this.targetEnemyTimer - dt);
+
+    const spiritRegen = this.heroPerk === 'phantom_strider' ? 15 : 11;
+    this.spirit = Math.min(this.maxSpirit, this.spirit + dt * spiritRegen);
+
+    if (this.heldKeys.has('KeyZ')) {
+      this.orbitYaw -= dt * 2.1;
+      if (this.cameraMode !== 'orbit') this.setCameraMode('orbit');
+    }
+    if (this.heldKeys.has('KeyX')) {
+      this.orbitYaw += dt * 2.1;
+      if (this.cameraMode !== 'orbit') this.setCameraMode('orbit');
+    }
+
+    this.updatePlayerStatuses(dt);
+    if (this.status !== 'playing') return;
 
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= dt;
@@ -1730,7 +2168,7 @@ export class SmartDungeonEngine {
 
     if (this.dashBufferTimer > 0) {
       this.dashBufferTimer = Math.max(0, this.dashBufferTimer - dt);
-      if (this.cdDash <= 0) {
+      if (this.cdDash <= 0 && !this.playerStatuses.stun) {
         this.dashBufferTimer = 0;
         this.performDash();
       }
@@ -1756,8 +2194,11 @@ export class SmartDungeonEngine {
     if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) ix -= 1;
     if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) ix += 1;
 
-    const moveSpeed = 8.4;
-    if (this.dashTimer > 0) {
+    const worldMove = this.cameraRelativeMove(ix, iz);
+    const isStunned = Boolean(this.playerStatuses.stun);
+    const baseMove = this.heroPerk === 'phantom_strider' ? 9.75 : 8.4;
+    const moveSpeed = this.playerStatuses.freeze ? baseMove * 0.45 : baseMove;
+    if (this.dashTimer > 0 && !isStunned) {
       this.dashTimer -= dt;
       this.moveWithCollision(
         this.playerPos,
@@ -1765,11 +2206,11 @@ export class SmartDungeonEngine {
         this.dashDir.z * 23 * dt,
       );
     } else {
-      const mag = Math.hypot(ix, iz);
+      const mag = isStunned ? 0 : Math.hypot(worldMove.x, worldMove.z);
       if (mag > 0.08) {
         const scale = mag > 1 ? 1 / mag : 1;
-        const nx = ix * scale;
-        const nz = iz * scale;
+        const nx = worldMove.x * scale;
+        const nz = worldMove.z * scale;
         this.playerVel.x = THREE.MathUtils.damp(
           this.playerVel.x,
           nx * moveSpeed,
@@ -1810,7 +2251,10 @@ export class SmartDungeonEngine {
     this.hero.coatTail.rotation.x = 0.22 + Math.min(0.45, speedMag * 0.05);
     this.hero.scarfTail.rotation.y =
       Math.sin(this.elapsed * 7) * (0.14 + speedMag * 0.025);
-    this.hero.coreMesh.rotation.y += dt * 3;
+    this.hero.coreMesh.rotation.y += dt * (this.aegisTimer > 0 ? 7.5 : 3);
+    const coreScale =
+      this.aegisTimer > 0 ? 1.32 + Math.sin(this.elapsed * 12) * 0.14 : 1.0;
+    this.hero.coreMesh.scale.setScalar(coreScale);
     this.hero.bodyGroup.position.y =
       speedMag > 0.6 ? Math.abs(Math.sin(this.elapsed * 14)) * 0.08 : 0;
 
@@ -1868,7 +2312,7 @@ export class SmartDungeonEngine {
     this.updateParticles(dt);
     this.updatePopups(dt);
 
-    // Follow Key Light & Realistic Damped 3D Action Camera
+    // Follow Key Light & Multi-Angle Damped 3D Action Camera
     this.dirLight.position.set(
       this.playerPos.x + 14,
       24,
@@ -1880,16 +2324,41 @@ export class SmartDungeonEngine {
     const sx = (Math.random() - 0.5) * this.shakeStrength;
     const sy = (Math.random() - 0.5) * this.shakeStrength;
 
-    const desiredCamX = this.playerPos.x;
-    const desiredCamY = 10.8;
-    const desiredCamZ = this.playerPos.z + 11.2;
+    let desiredCamX = this.playerPos.x;
+    let desiredCamY = 10.8 * this.cameraZoom;
+    let desiredCamZ = this.playerPos.z + 11.2 * this.cameraZoom;
+    let desiredLookX = this.playerPos.x;
+    let desiredLookY = 1.0;
+    let desiredLookZ = this.playerPos.z;
+
+    if (this.cameraMode === 'heroic') {
+      const backDist = 7.8 * this.cameraZoom;
+      desiredCamX = this.playerPos.x - Math.sin(this.playerFacing) * backDist;
+      desiredCamY = 4.6 * this.cameraZoom;
+      desiredCamZ = this.playerPos.z - Math.cos(this.playerFacing) * backDist;
+      desiredLookX = this.playerPos.x + Math.sin(this.playerFacing) * 2.4;
+      desiredLookY = 1.35;
+      desiredLookZ = this.playerPos.z + Math.cos(this.playerFacing) * 2.4;
+    } else if (this.cameraMode === 'overhead') {
+      desiredCamX = this.playerPos.x;
+      desiredCamY = 17.5 * this.cameraZoom;
+      desiredCamZ = this.playerPos.z + 5.2 * this.cameraZoom;
+      desiredLookY = 0.8;
+    } else if (this.cameraMode === 'orbit') {
+      const orbDist = 11.6 * this.cameraZoom;
+      desiredCamX = this.playerPos.x + Math.sin(this.orbitYaw) * orbDist;
+      desiredCamY = 8.6 * this.cameraZoom;
+      desiredCamZ = this.playerPos.z + Math.cos(this.orbitYaw) * orbDist;
+      desiredLookY = 1.1;
+    }
+
     this.camPos.x = THREE.MathUtils.damp(this.camPos.x, desiredCamX, 8, dt);
     this.camPos.y = THREE.MathUtils.damp(this.camPos.y, desiredCamY, 8, dt);
     this.camPos.z = THREE.MathUtils.damp(this.camPos.z, desiredCamZ, 8, dt);
 
-    this.camLook.x = THREE.MathUtils.damp(this.camLook.x, this.playerPos.x, 12, dt);
-    this.camLook.y = 1.0;
-    this.camLook.z = THREE.MathUtils.damp(this.camLook.z, this.playerPos.z, 12, dt);
+    this.camLook.x = THREE.MathUtils.damp(this.camLook.x, desiredLookX, 12, dt);
+    this.camLook.y = THREE.MathUtils.damp(this.camLook.y, desiredLookY, 12, dt);
+    this.camLook.z = THREE.MathUtils.damp(this.camLook.z, desiredLookZ, 12, dt);
 
     this.camera.position.set(
       this.camPos.x + sx,
@@ -1908,6 +2377,57 @@ export class SmartDungeonEngine {
 
       en.attackCooldown = Math.max(0, en.attackCooldown - dt);
       en.pathTimer = Math.max(0, en.pathTimer - dt);
+      en.statusParticleTimer = Math.max(0, en.statusParticleTimer - dt);
+
+      // Tick enemy active status effects
+      const burn = en.statuses.burn;
+      if (burn) {
+        burn.remaining -= dt;
+        burn.tickTimer -= dt;
+        if (burn.tickTimer <= 0 && burn.remaining > 0) {
+          burn.tickTimer = 0.65;
+          en.hp = Math.max(0, en.hp - 5);
+          en.hitFlashTimer = 0.08;
+          this.lastTargetEnemyId = en.id;
+          this.targetEnemyTimer = 5.0;
+          this.spawnBurst(en.pos, 0xf97316, 6, 3.8);
+          this.spawnPopup(en.pos, 'BURN -5', 'crit');
+          if (en.hp <= 0) {
+            this.handleEnemyKilled(en);
+            continue;
+          }
+        }
+        if (burn.remaining <= 0) {
+          delete en.statuses.burn;
+        }
+      }
+
+      if (en.statuses.freeze) {
+        en.statuses.freeze.remaining -= dt;
+        if (en.statuses.freeze.remaining <= 0) {
+          delete en.statuses.freeze;
+        }
+      }
+
+      if (en.statuses.stun) {
+        en.statuses.stun.remaining -= dt;
+        if (en.statuses.stun.remaining <= 0) {
+          delete en.statuses.stun;
+        }
+      }
+
+      if (en.statusParticleTimer <= 0) {
+        if (en.statuses.stun) {
+          this.spawnBurst(en.pos, 0xfbbf24, 3, 2.5);
+          en.statusParticleTimer = 0.25;
+        } else if (en.statuses.burn) {
+          this.spawnBurst(en.pos, 0xf97316, 3, 2.4);
+          en.statusParticleTimer = 0.28;
+        } else if (en.statuses.freeze) {
+          this.spawnBurst(en.pos, 0x38bdf8, 3, 2.2);
+          en.statusParticleTimer = 0.3;
+        }
+      }
 
       const enraged = en.isBoss && en.hp / en.maxHp < 0.45;
       const targetScale = en.isBoss
@@ -1937,8 +2457,27 @@ export class SmartDungeonEngine {
       if (en.hitFlashTimer > 0) {
         en.hitFlashTimer -= dt;
         for (const m of en.rig.flashMaterials) {
-          m.emissive.setHex(en.hitFlashTimer > 0 ? 0xffffff : 0x000000);
-          m.emissiveIntensity = en.hitFlashTimer > 0 ? 0.85 : 1;
+          m.emissive.setHex(0xffffff);
+          m.emissiveIntensity = 0.85;
+        }
+      } else {
+        const tintHex = en.statuses.stun
+          ? 0xfbbf24
+          : en.statuses.freeze
+            ? 0x38bdf8
+            : en.statuses.burn
+              ? 0xf97316
+              : 0x000000;
+        const tintInt = en.statuses.stun
+          ? 0.45
+          : en.statuses.freeze
+            ? 0.4
+            : en.statuses.burn
+              ? 0.38
+              : 1;
+        for (const m of en.rig.flashMaterials) {
+          m.emissive.setHex(tintHex);
+          m.emissiveIntensity = tintInt;
         }
       }
 
@@ -1946,12 +2485,29 @@ export class SmartDungeonEngine {
         en.rig.shieldRing.rotation.z += dt * 2.2;
       }
 
+      const hpRatio = en.hp / en.maxHp;
+
+      if (en.statuses.stun) {
+        (en.rig.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+        en.windupTimer = 0;
+        if (en.state === 'ATTACK') en.state = 'CHASE';
+        en.vel.x = THREE.MathUtils.damp(en.vel.x, 0, 14, dt);
+        en.vel.z = THREE.MathUtils.damp(en.vel.z, 0, 14, dt);
+        this.moveWithCollision(en.pos, en.vel.x * dt, en.vel.z * dt, 0.55);
+        en.rig.root.position.copy(en.pos);
+        en.rig.bodyGroup.rotation.z = Math.sin(this.elapsed * 28 + en.id) * 0.08;
+        en.rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
+        en.rig.hpBarFill.scale.x = Math.max(0.01, hpRatio);
+        en.rig.hpBarFill.position.x = -(1 - hpRatio) * 0.49;
+        continue;
+      }
+
+      const freezeFactor = en.statuses.freeze ? 0.45 : 1;
       const distToPlayer = en.pos.distanceTo(this.playerPos);
       const eGrid = this.worldToGrid(en.pos.x, en.pos.z);
       const canSee =
         distToPlayer < 17 && hasLineOfSight(this.dungeon, eGrid, pGrid);
 
-      const hpRatio = en.hp / en.maxHp;
       if (
         hpRatio < 0.24 &&
         en.archetype === 'kitsune_caster' &&
@@ -2036,7 +2592,7 @@ export class SmartDungeonEngine {
           this.playerPos.x - en.pos.x,
           this.playerPos.z - en.pos.z,
         );
-        en.windupTimer += dt;
+        en.windupTimer += dt * freezeFactor;
         const progress = Math.min(1, en.windupTimer / en.windupDuration);
         if (!en.hasTelegraphed) {
           en.hasTelegraphed = true;
@@ -2056,6 +2612,10 @@ export class SmartDungeonEngine {
           if (en.archetype === 'kitsune_caster' || en.isBoss) {
             const angles = en.isBoss ? [-0.32, 0, 0.32] : [0];
             const spd = en.isBoss ? 13.5 : 12.5;
+            const orbStatus: { type: StatusEffectType; duration: number } =
+              (en.id + this.floor) % 2 === 0
+                ? { type: 'burn', duration: 3.0 }
+                : { type: 'freeze', duration: 2.8 };
             for (const offset of angles) {
               const a = en.facing + offset;
               const orb = new THREE.Mesh(this.enemyOrbGeo, this.enemyOrbMat);
@@ -2070,10 +2630,13 @@ export class SmartDungeonEngine {
                 damage: en.attackDamage,
                 damageType: 'ranged',
                 life: 2.2,
+                statusEffect: orbStatus,
               });
             }
             if (en.isBoss && distToPlayer <= en.attackRange + 0.9) {
-              this.damagePlayer(en.attackDamage);
+              if (this.damagePlayer(en.attackDamage) && this.status === 'playing') {
+                this.applyPlayerStatus('stun', 1.0);
+              }
               this.spawnBurst(en.pos, 0xf43f5e, 14, 6);
             }
             en.state = en.archetype === 'kitsune_caster' ? 'COVER' : 'CHASE';
@@ -2081,7 +2644,13 @@ export class SmartDungeonEngine {
             en.pathTimer = 0;
           } else {
             if (distToPlayer <= en.attackRange + 0.85) {
-              this.damagePlayer(en.attackDamage);
+              if (this.damagePlayer(en.attackDamage) && this.status === 'playing') {
+                if (en.archetype === 'astral_golem') {
+                  this.applyPlayerStatus('stun', 1.0);
+                } else {
+                  this.applyPlayerStatus('burn', 2.6);
+                }
+              }
             }
             this.spawnBurst(en.pos, 0xf43f5e, 8, 5);
             en.state = 'CHASE';
@@ -2105,7 +2674,8 @@ export class SmartDungeonEngine {
         const dz = moveTargetWorld.z - en.pos.z;
         const len = Math.hypot(dx, dz);
         if (len > 0.15) {
-          const baseSpd = en.state === 'PATROL' ? en.speed * 0.55 : en.speed;
+          const baseSpd =
+            (en.state === 'PATROL' ? en.speed * 0.55 : en.speed) * freezeFactor;
           const spd = enraged ? baseSpd * 1.18 : baseSpd;
           en.vel.x = THREE.MathUtils.damp(en.vel.x, (dx / len) * spd, 10, dt);
           en.vel.z = THREE.MathUtils.damp(en.vel.z, (dz / len) * spd, 10, dt);
@@ -2222,6 +2792,13 @@ export class SmartDungeonEngine {
           const d = Math.hypot(en.pos.x - p.pos.x, en.pos.z - p.pos.z);
           if (d < 1.05) {
             this.damageEnemy(en, p.damage, p.damageType);
+            if (p.statusEffect && en.hp > 0) {
+              this.applyEnemyStatus(
+                en,
+                p.statusEffect.type,
+                p.statusEffect.duration,
+              );
+            }
             soundEngine.playHit(false);
             remove = true;
             break;
@@ -2233,7 +2810,13 @@ export class SmartDungeonEngine {
           this.playerPos.z - p.pos.z,
         );
         if (d < 0.92) {
-          this.damagePlayer(p.damage);
+          const hit = this.damagePlayer(p.damage);
+          if (hit && p.statusEffect && this.status === 'playing') {
+            this.applyPlayerStatus(
+              p.statusEffect.type,
+              p.statusEffect.duration,
+            );
+          }
           remove = true;
         }
       }
@@ -2312,6 +2895,38 @@ export class SmartDungeonEngine {
           hp: aliveBoss.hp,
           maxHp: aliveBoss.maxHp,
           enraged: aliveBoss.hp / aliveBoss.maxHp < 0.45,
+          statuses: this.serializeStatuses(aliveBoss.statuses),
+        }
+      : null;
+
+    let trackedEnemy: EnemyEntity | undefined =
+      this.targetEnemyTimer > 0 && this.lastTargetEnemyId !== null
+        ? alive.find((e) => !e.isBoss && e.id === this.lastTargetEnemyId)
+        : undefined;
+
+    if (!trackedEnemy) {
+      let bestDist = 14;
+      for (const e of alive) {
+        if (e.isBoss) continue;
+        const hasStatus = Boolean(
+          e.statuses.burn || e.statuses.freeze || e.statuses.stun,
+        );
+        if (!hasStatus && e.hp >= e.maxHp) continue;
+        const d = e.pos.distanceTo(this.playerPos);
+        if (d < bestDist) {
+          bestDist = d;
+          trackedEnemy = e;
+        }
+      }
+    }
+
+    const targetEnemy: EnemyTargetHudInfo | null = trackedEnemy
+      ? {
+          name: this.getEnemyDisplayName(trackedEnemy),
+          archetype: trackedEnemy.archetype,
+          hp: trackedEnemy.hp,
+          maxHp: trackedEnemy.maxHp,
+          statuses: this.serializeStatuses(trackedEnemy.statuses),
         }
       : null;
 
@@ -2335,6 +2950,8 @@ export class SmartDungeonEngine {
       status: this.status,
       playerName: this.playerName.trim() || 'Kagero',
       visualTheme: this.visualTheme,
+      cameraMode: this.cameraMode,
+      heroPerk: this.heroPerk,
       floor: this.floor,
       maxFloors: MAX_FLOORS,
       levelName: theme.name,
@@ -2351,8 +2968,11 @@ export class SmartDungeonEngine {
       powerBonusPct: this.powerBonusPct,
       relicsCollected: this.relicsCollected,
       comboCount: this.comboCount,
+      aegisActive: this.aegisTimer > 0,
       enemiesAlive: alive.length,
       enemiesTotal: this.enemies.length,
+      playerStatuses: this.serializeStatuses(this.playerStatuses),
+      targetEnemy,
       boss,
       damagePopups,
       portalUnlocked: alive.length === 0 || this.sealBroken,
@@ -2362,10 +2982,12 @@ export class SmartDungeonEngine {
       nearSeal,
       nearPortal,
       cooldowns: {
-        melee: Math.min(1, this.cdMelee / 0.3),
+        melee: Math.min(1, this.cdMelee / (this.heroPerk === 'blade_master' ? 0.25 : 0.3)),
         fire: Math.min(1, this.cdFire / 1.45),
         ranged: Math.min(1, this.cdRanged / 0.55),
-        dash: Math.min(1, this.cdDash / 0.9),
+        dash: Math.min(1, this.cdDash / (this.heroPerk === 'phantom_strider' ? 0.7 : 0.9)),
+        tempest: Math.min(1, this.cdTempest / (this.heroPerk === 'phantom_strider' ? 2.75 : 3.5)),
+        aegis: Math.min(1, this.cdAegis / (this.heroPerk === 'phantom_strider' ? 5.5 : 7.0)),
       },
       profile: { ...this.profile },
       adaptation: {
@@ -2494,11 +3116,14 @@ export class SmartDungeonEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('wheel', this.onWheel);
     canvas.removeEventListener('contextmenu', this.onContextMenu);
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 
     this.clearLevelObjects();
     this.hero.dispose();
