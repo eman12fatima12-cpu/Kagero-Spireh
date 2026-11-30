@@ -1,0 +1,6 @@
+{
+  "name": "Kagero Spire — Smart 3D Anime Dungeon Crawler",
+  "description": "High-graphics 3D cel-shaded anime dungeon crawler with procedural SquidLib-inspired dungeon generation, A* pathfinding, FSM enemy AI, and an adaptive learning engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
