@@ -34,6 +34,9 @@ import {
 } from './pathfinding';
 import {
   AdaptationState,
+  BOSS_FLOORS,
+  BossHudInfo,
+  DamagePopup,
   DamageType,
   EnemyArchetype,
   EnemyState,
@@ -43,15 +46,28 @@ import {
   HudSnapshot,
   LEVEL_THEMES,
   PlayerProfile,
+  VISUAL_THEMES,
+  VisualThemeId,
 } from './types';
 
 const TILE_SIZE = 3.2;
 const MAP_W = 29;
 const MAP_H = 29;
-const MAX_FLOORS = 5;
+const MAX_FLOORS = 15;
+
+const BOSS_TITLES: Record<number, { name: string; title: string }> = {
+  3: { name: 'MIZUCHI', title: 'Jade Cavern Leviathan' },
+  5: { name: 'ASTRALON', title: 'Spire Sanctum Warden' },
+  6: { name: 'HYOURIN', title: 'Glacial Vault Sentinel' },
+  9: { name: 'KAGU-TSUCHI', title: 'Molten Caldera Demon' },
+  10: { name: 'CHRONOS-IX', title: 'Clockwork Rune Sovereign' },
+  12: { name: 'AMATERAS', title: 'Solaris Citadel Archon' },
+  15: { name: 'KAGERO EMPEROR', title: 'Apex Abyssal Overlord' },
+};
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _projVec = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
@@ -80,6 +96,33 @@ interface EnemyEntity {
   patrolTarget: GridPoint;
   path: GridPoint[];
   pathTimer: number;
+  isBoss: boolean;
+  bossName?: string;
+  bossTitle?: string;
+}
+
+interface LootOrbEntity {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  kind: 'vital' | 'spirit';
+  life: number;
+  phase: number;
+}
+
+interface RelicShrineEntity {
+  pedestal: THREE.Mesh;
+  crystal: THREE.Mesh;
+  pos: THREE.Vector3;
+  collected: boolean;
+  phase: number;
+}
+
+interface ActivePopup {
+  id: number;
+  worldPos: THREE.Vector3;
+  text: string;
+  kind: DamagePopup['kind'];
+  life: number;
 }
 
 interface ProjectileEntity {
@@ -155,17 +198,30 @@ export class SmartDungeonEngine {
   private fireRingGeo: THREE.RingGeometry;
   private kunaiGeo: THREE.OctahedronGeometry;
   private enemyOrbGeo: THREE.SphereGeometry;
+  private lootOrbGeo: THREE.OctahedronGeometry;
+  private relicPedestalGeo: THREE.CylinderGeometry;
+  private relicCrystalGeo: THREE.OctahedronGeometry;
   private kunaiMat: THREE.MeshStandardMaterial;
   private enemyOrbMat: THREE.MeshStandardMaterial;
+  private vitalOrbMat: THREE.MeshStandardMaterial;
+  private spiritOrbMat: THREE.MeshStandardMaterial;
+  private relicPedestalMat: THREE.MeshStandardMaterial;
+  private relicCrystalMat: THREE.MeshStandardMaterial;
 
   private slashVfx: SlashVfx[] = [];
   private projectiles: ProjectileEntity[] = [];
+  private lootOrbs: LootOrbEntity[] = [];
+  private relics: RelicShrineEntity[] = [];
+  private activePopups: ActivePopup[] = [];
+  private popupIdSeq = 1;
   private enemies: EnemyEntity[] = [];
   private enemyIdSeq = 1;
   private cachedGridSample: string[] = [];
 
   // Game & Escape State
   private status: GameStatus = 'title';
+  private playerName = 'Kagero';
+  private visualTheme: VisualThemeId = 'auto';
   private floor = 1;
   private startingFloor = 1;
   private seed = 40921;
@@ -190,6 +246,10 @@ export class SmartDungeonEngine {
   private spirit = 100;
   private maxSpirit = 100;
   private score = 0;
+  private bestScore = 0;
+  private isNewRecord = false;
+  private powerBonusPct = 0;
+  private relicsCollected = 0;
   private comboStep = 0;
   private comboCount = 0;
   private comboResetTimer = 0;
@@ -348,6 +408,9 @@ export class SmartDungeonEngine {
 
     this.kunaiGeo = new THREE.OctahedronGeometry(0.24, 0);
     this.enemyOrbGeo = new THREE.SphereGeometry(0.24, 10, 10);
+    this.lootOrbGeo = new THREE.OctahedronGeometry(0.24, 1);
+    this.relicPedestalGeo = new THREE.CylinderGeometry(0.4, 0.52, 0.3, 8);
+    this.relicCrystalGeo = new THREE.OctahedronGeometry(0.3, 0);
 
     this.kunaiMat = new THREE.MeshStandardMaterial({
       color: 0xc084fc,
@@ -358,6 +421,26 @@ export class SmartDungeonEngine {
       color: 0xf43f5e,
       emissive: 0xe11d48,
       emissiveIntensity: 2.2,
+    });
+    this.vitalOrbMat = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0x10b981,
+      emissiveIntensity: 2.1,
+    });
+    this.spiritOrbMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 2.1,
+    });
+    this.relicPedestalMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.65,
+      metalness: 0.35,
+    });
+    this.relicCrystalMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 2.3,
     });
 
     const pGeo = new THREE.OctahedronGeometry(0.14, 0);
@@ -406,6 +489,25 @@ export class SmartDungeonEngine {
     }
     this.scene.add(this.petalMesh);
 
+    try {
+      const savedName = localStorage.getItem('kagero_player_name');
+      if (savedName && savedName.trim()) {
+        this.playerName = savedName.trim().slice(0, 18);
+      }
+      const savedTheme = localStorage.getItem(
+        'kagero_visual_theme',
+      ) as VisualThemeId | null;
+      if (savedTheme && VISUAL_THEMES.some((t) => t.id === savedTheme)) {
+        this.visualTheme = savedTheme;
+      }
+      const savedBest = Number(localStorage.getItem('kagero_best_score') || '0');
+      if (Number.isFinite(savedBest) && savedBest > 0) {
+        this.bestScore = Math.floor(savedBest);
+      }
+    } catch {
+      // Ignore storage access errors in restricted frames
+    }
+
     this.buildFloor(1, true);
 
     if (!this.isSoftwareGl) {
@@ -418,7 +520,28 @@ export class SmartDungeonEngine {
   }
 
   private getThemeForFloor(floorNum: number) {
-    return LEVEL_THEMES[Math.max(0, Math.min(LEVEL_THEMES.length - 1, floorNum - 1))];
+    return LEVEL_THEMES[
+      Math.max(0, Math.min(LEVEL_THEMES.length - 1, floorNum - 1))
+    ];
+  }
+
+  private applyVisualTheme(): void {
+    const levelTheme = this.getThemeForFloor(this.floor);
+    const preset =
+      this.visualTheme === 'auto'
+        ? levelTheme
+        : (VISUAL_THEMES.find((t) => t.id === this.visualTheme) ?? levelTheme);
+
+    this.scene.background = new THREE.Color(preset.fogColor);
+    this.scene.fog = new THREE.FogExp2(preset.fogColor, 0.022);
+    this.hemiLight.color.setHex(preset.hemiSky);
+    this.hemiLight.groundColor.setHex(preset.hemiGround);
+    this.dirLight.color.setHex(preset.keyLightColor);
+    this.mats.floorMaterial.color.setHex(preset.floorTint);
+    this.mats.wallMaterial.color.setHex(preset.wallTint);
+    (this.petalMesh.material as THREE.MeshBasicMaterial).color.setHex(
+      preset.petalColor,
+    );
   }
 
   private gridToWorld(gx: number, gz: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -451,6 +574,18 @@ export class SmartDungeonEngine {
       (s.mesh.material as THREE.Material).dispose();
     }
     this.slashVfx = [];
+
+    for (const o of this.lootOrbs) {
+      this.fxGroup.remove(o.mesh);
+    }
+    this.lootOrbs = [];
+
+    for (const r of this.relics) {
+      this.fxGroup.remove(r.pedestal);
+      this.fxGroup.remove(r.crystal);
+    }
+    this.relics = [];
+    this.activePopups = [];
 
     for (const pt of this.particles) {
       pt.active = false;
@@ -490,6 +625,9 @@ export class SmartDungeonEngine {
       this.playerHp = this.playerMaxHp;
       this.spirit = this.maxSpirit;
       this.score = 0;
+      this.isNewRecord = false;
+      this.powerBonusPct = 0;
+      this.relicsCollected = 0;
       this.comboCount = 0;
       this.profile = createInitialProfile();
       this.adaptation = createInitialAdaptation();
@@ -500,15 +638,9 @@ export class SmartDungeonEngine {
       this.spirit = this.maxSpirit;
     }
 
-    // Apply Realistic Level Theme Lighting, Fog & Material Tints
+    // Apply Realistic Level or User-Selected Visual Theme Lighting, Fog & Material Tints
     const theme = this.getThemeForFloor(this.floor);
-    this.scene.background = new THREE.Color(theme.fogColor);
-    this.scene.fog = new THREE.FogExp2(theme.fogColor, 0.022);
-    this.hemiLight.color.setHex(theme.hemiSky);
-    this.hemiLight.groundColor.setHex(theme.hemiGround);
-    this.dirLight.color.setHex(theme.keyLightColor);
-    this.mats.floorMaterial.color.setHex(theme.floorTint);
-    this.mats.wallMaterial.color.setHex(theme.wallTint);
+    this.applyVisualTheme();
 
     this.dungeon = generateDungeon(
       MAP_W,
@@ -682,31 +814,46 @@ export class SmartDungeonEngine {
     this.playerVel.set(0, 0, 0);
     this.hero.root.position.copy(this.playerPos);
 
-    // Spawn Enemies
+    // Spawn Enemies (elevating final enemy on Boss Floors to a named Floor Warden)
     const archetypes: EnemyArchetype[] = [
       'oni_vanguard',
       'kitsune_caster',
       'astral_golem',
     ];
-    this.dungeon.enemySpawns.forEach((pt, idx) => {
+    const hasBossFloor = BOSS_FLOORS.has(this.floor);
+    let spawnedBossName: string | null = null;
+
+    for (let idx = 0; idx < this.dungeon.enemySpawns.length; idx++) {
+      const pt = this.dungeon.enemySpawns[idx];
+      const isBoss =
+        hasBossFloor && idx === this.dungeon.enemySpawns.length - 1;
       let arch = archetypes[idx % archetypes.length];
-      if (this.adaptation.fireResistance > 0.32 && idx % 2 === 0) {
+      if (isBoss) {
+        arch = this.floor % 2 === 0 ? 'kitsune_caster' : 'astral_golem';
+      } else if (this.adaptation.fireResistance > 0.32 && idx % 2 === 0) {
         arch = 'oni_vanguard';
       } else if (this.adaptation.rangedResistance > 0.32 && idx % 2 === 1) {
         arch = 'kitsune_caster';
       }
-      if (idx === this.dungeon.enemySpawns.length - 1 && this.floor >= 2) {
+      if (!isBoss && idx === this.dungeon.enemySpawns.length - 1 && this.floor >= 2) {
         arch = 'astral_golem';
       }
 
       const rig = buildEnemyModel(arch, this.adaptation, this.mats);
+      if (isBoss) {
+        rig.bodyGroup.scale.setScalar(1.55);
+        rig.hpBarGroup.position.y = 3.25;
+      }
       const pos = this.gridToWorld(pt.x, pt.z, new THREE.Vector3());
       rig.root.position.copy(pos);
       this.levelGroup.add(rig.root);
 
       const baseHp =
         arch === 'astral_golem' ? 145 : arch === 'oni_vanguard' ? 88 : 66;
-      const maxHp = Math.round(baseHp * (1 + (this.floor - 1) * 0.24));
+      const scaledHp = Math.round(baseHp * (1 + (this.floor - 1) * 0.16));
+      const maxHp = isBoss ? Math.round(scaledHp * 1.85) : scaledHp;
+      const bossMeta = isBoss ? BOSS_TITLES[this.floor] : undefined;
+      if (bossMeta) spawnedBossName = `${bossMeta.name} — ${bossMeta.title}`;
 
       this.enemies.push({
         id: this.enemyIdSeq++,
@@ -718,30 +865,80 @@ export class SmartDungeonEngine {
         hp: maxHp,
         maxHp,
         speed:
-          arch === 'oni_vanguard'
+          (arch === 'oni_vanguard'
             ? 5.1
             : arch === 'kitsune_caster'
               ? 4.4
-              : 3.4,
-        attackRange: arch === 'kitsune_caster' ? 11.5 : 2.35,
-        attackDamage:
-          arch === 'astral_golem' ? 20 : arch === 'oni_vanguard' ? 14 : 12,
+              : 3.4) * (isBoss ? 1.12 : 1),
+        attackRange: isBoss
+          ? arch === 'kitsune_caster'
+            ? 12.5
+            : 3.1
+          : arch === 'kitsune_caster'
+            ? 11.5
+            : 2.35,
+        attackDamage: Math.round(
+          (arch === 'astral_golem' ? 20 : arch === 'oni_vanguard' ? 14 : 12) *
+            (isBoss ? 1.35 : 1),
+        ),
         state: 'PATROL',
         stateTimer: 0,
         attackCooldown: 0.6 + Math.random() * 0.8,
         windupTimer: 0,
-        windupDuration: arch === 'astral_golem' ? 0.68 : 0.48,
+        windupDuration: isBoss ? 0.62 : arch === 'astral_golem' ? 0.68 : 0.48,
         hasTelegraphed: false,
         hitFlashTimer: 0,
         patrolTarget: { x: pt.x, z: pt.z },
         path: [],
         pathTimer: 0.1 + idx * 0.1,
+        isBoss,
+        bossName: bossMeta?.name,
+        bossTitle: bossMeta?.title,
       });
-    });
+    }
+
+    // Spawn 2-3 Ancient Relic Shrines inside rooms (granting +12% ATK & +20 HP)
+    let relicsPlaced = 0;
+    for (let i = 1; i < this.dungeon.rooms.length && relicsPlaced < 3; i += 2) {
+      const r = this.dungeon.rooms[i];
+      const rx = r.cx;
+      const rz = r.cz;
+      if (this.dungeon.grid[rz]?.[rx] !== '.') continue;
+      if (Math.hypot(rx - this.dungeon.startPos.x, rz - this.dungeon.startPos.z) < 4) continue;
+      if (Math.hypot(rx - this.dungeon.portalPos.x, rz - this.dungeon.portalPos.z) < 2) continue;
+      if (
+        this.dungeon.sealPos &&
+        Math.hypot(rx - this.dungeon.sealPos.x, rz - this.dungeon.sealPos.z) < 2
+      ) {
+        continue;
+      }
+
+      const pos = this.gridToWorld(rx, rz, new THREE.Vector3());
+      const pedestal = new THREE.Mesh(this.relicPedestalGeo, this.relicPedestalMat);
+      pedestal.position.set(pos.x, 0.15, pos.z);
+      pedestal.castShadow = true;
+      pedestal.receiveShadow = true;
+
+      const crystal = new THREE.Mesh(this.relicCrystalGeo, this.relicCrystalMat);
+      crystal.position.set(pos.x, 0.88, pos.z);
+
+      this.fxGroup.add(pedestal, crystal);
+      this.relics.push({
+        pedestal,
+        crystal,
+        pos,
+        collected: false,
+        phase: relicsPlaced * 1.7,
+      });
+      relicsPlaced++;
+    }
 
     if (this.floor > 1 && !resetRun) {
-      this.bannerText = `LEVEL ${this.floor}: ${theme.name.toUpperCase()} — ${this.adaptation.activeDirectives[0] ?? 'ADAPTED'}`;
-      this.bannerTimer = 3.8;
+      this.bannerText = spawnedBossName
+        ? `WARDEN DETECTED: ${spawnedBossName.toUpperCase()}`
+        : `LEVEL ${this.floor}: ${theme.name.toUpperCase()} — ${this.adaptation.activeDirectives[0] ?? 'ADAPTED'}`;
+      this.bannerTimer = 4.0;
+      if (spawnedBossName) soundEngine.playBossAlert();
     } else {
       this.bannerText = null;
       this.bannerTimer = 0;
@@ -762,9 +959,16 @@ export class SmartDungeonEngine {
     this.buildFloor(this.startingFloor, true);
     this.status = 'playing';
     const theme = this.getThemeForFloor(this.floor);
-    this.bannerText = `LEVEL ${this.floor}: ${theme.name.toUpperCase()} · CLEAR FOES OR BREAK ESCAPE SEAL`;
-    this.bannerTimer = 3.2;
-    soundEngine.playPortal();
+    const boss = this.enemies.find((e) => e.isBoss);
+    this.bannerText = boss?.bossName
+      ? `LEVEL ${this.floor}: ${theme.name.toUpperCase()} · WARDEN ${boss.bossName} AWAITS`
+      : `LEVEL ${this.floor}: ${theme.name.toUpperCase()} · CLEAR FOES OR BREAK ESCAPE SEAL`;
+    this.bannerTimer = 3.5;
+    if (boss) {
+      soundEngine.playBossAlert();
+    } else {
+      soundEngine.playPortal();
+    }
     this.pushHudSnapshot();
   }
 
@@ -783,6 +987,28 @@ export class SmartDungeonEngine {
     if (this.status === 'title') {
       this.buildFloor(this.startingFloor, true);
     }
+    this.pushHudSnapshot();
+  }
+
+  public setPlayerName(name: string): void {
+    const cleaned = name.replace(/\s+/g, ' ').slice(0, 18);
+    this.playerName = cleaned;
+    try {
+      localStorage.setItem('kagero_player_name', cleaned.trim() || 'Kagero');
+    } catch {
+      // Ignore storage errors
+    }
+    this.pushHudSnapshot();
+  }
+
+  public setVisualTheme(themeId: VisualThemeId): void {
+    this.visualTheme = themeId;
+    try {
+      localStorage.setItem('kagero_visual_theme', themeId);
+    } catch {
+      // Ignore storage errors
+    }
+    this.applyVisualTheme();
     this.pushHudSnapshot();
   }
 
@@ -865,6 +1091,7 @@ export class SmartDungeonEngine {
     this.escapeActive = true;
     this.escapeTimeLeft = 36;
     this.score += 350;
+    this.recordScoreMilestone();
     soundEngine.playPortal();
     this.shakeStrength = Math.max(this.shakeStrength, 0.45);
 
@@ -889,6 +1116,47 @@ export class SmartDungeonEngine {
     this.pushHudSnapshot();
   }
 
+  private addScore(points: number): void {
+    this.score += points;
+    this.recordScoreMilestone();
+  }
+
+  private recordScoreMilestone(): void {
+    if (this.score > this.bestScore) {
+      this.bestScore = this.score;
+      this.isNewRecord = true;
+      try {
+        localStorage.setItem('kagero_best_score', String(this.bestScore));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  private spawnPopup(
+    worldOrigin: THREE.Vector3,
+    text: string,
+    kind: DamagePopup['kind'],
+  ): void {
+    const wp = worldOrigin.clone();
+    wp.y += 1.65;
+    wp.x += (Math.random() - 0.5) * 0.65;
+    this.activePopups.push({
+      id: this.popupIdSeq++,
+      worldPos: wp,
+      text,
+      kind,
+      life: 0.78,
+    });
+    if (this.activePopups.length > 12) {
+      this.activePopups.shift();
+    }
+  }
+
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+  };
+
   private bindEvents(): void {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
@@ -898,6 +1166,7 @@ export class SmartDungeonEngine {
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('contextmenu', this.onContextMenu);
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
   }
 
   private onResize = (): void => {
@@ -947,6 +1216,8 @@ export class SmartDungeonEngine {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (this.uiBlocked) return;
+    const targetTag = (e.target as HTMLElement | null)?.tagName;
+    if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
 
     if (e.code === 'Escape' || e.code === 'KeyP') {
       if (this.status === 'playing' || this.status === 'paused') {
@@ -1205,25 +1476,69 @@ export class SmartDungeonEngine {
           ? this.adaptation.rangedResistance
           : this.adaptation.meleeResistance;
 
-    const finalDmg = Math.max(4, Math.round(rawDmg * (1 - resist)));
+    const powerMult = 1 + this.powerBonusPct / 100;
+    const isCrit =
+      (type === 'melee' && this.comboStep === 2) || Math.random() < 0.16;
+    const critMult = isCrit ? 1.45 : 1;
+
+    const finalDmg = Math.max(
+      4,
+      Math.round(rawDmg * powerMult * critMult * (1 - resist)),
+    );
     en.hp = Math.max(0, en.hp - finalDmg);
     en.hitFlashTimer = 0.14;
-    en.rig.bodyGroup.scale.set(1.22, 0.82, 1.22);
+    const baseSc = en.isBoss ? 1.55 : en.archetype === 'astral_golem' ? 1.3 : 1.0;
+    en.rig.bodyGroup.scale.set(baseSc * 1.18, baseSc * 0.84, baseSc * 1.18);
 
     this.comboCount++;
     this.comboResetTimer = 3.2;
 
+    if (isCrit) {
+      this.spawnPopup(en.pos, `CRIT -${finalDmg}!`, 'crit');
+    } else if (resist >= 0.32) {
+      this.spawnPopup(en.pos, `WARD -${finalDmg}`, 'resist');
+    } else {
+      this.spawnPopup(en.pos, `-${finalDmg}`, 'hit');
+    }
+
     const burstColor =
       type === 'fire' ? 0xf97316 : type === 'ranged' ? 0xc084fc : 0x38bdf8;
-    this.spawnBurst(en.pos, burstColor, 10, 6.2);
+    this.spawnBurst(en.pos, burstColor, isCrit ? 15 : 10, 6.2);
 
     if (en.hp <= 0) {
-      this.score +=
-        (en.archetype === 'astral_golem' ? 280 : 140) + this.comboCount * 15;
+      const killPts =
+        (en.isBoss ? 520 : en.archetype === 'astral_golem' ? 280 : 140) +
+        this.comboCount * 15;
+      this.addScore(killPts);
       recordPlayerAction(this.profile, 'kill', 1);
       this.spirit = Math.min(this.maxSpirit, this.spirit + 16);
-      this.spawnBurst(en.pos, 0xf43f5e, 20, 8.5);
+      this.spawnBurst(en.pos, en.isBoss ? 0xfbbf24 : 0xf43f5e, en.isBoss ? 34 : 20, 9.0);
       en.rig.root.visible = false;
+
+      // Drop Vitality or Spirit loot orb(s)
+      const dropCount = en.isBoss ? 3 : 1;
+      for (let d = 0; d < dropCount; d++) {
+        const kind: 'vital' | 'spirit' =
+          d === 0 && (this.playerHp < this.playerMaxHp * 0.82 || Math.random() < 0.45)
+            ? 'vital'
+            : 'spirit';
+        const orbMesh = new THREE.Mesh(
+          this.lootOrbGeo,
+          kind === 'vital' ? this.vitalOrbMat : this.spiritOrbMat,
+        );
+        const pos = en.pos.clone();
+        pos.x += (d - (dropCount - 1) / 2) * 0.85;
+        pos.y = 0.55;
+        orbMesh.position.copy(pos);
+        this.fxGroup.add(orbMesh);
+        this.lootOrbs.push({
+          mesh: orbMesh,
+          pos,
+          kind,
+          life: 24,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
     }
   }
 
@@ -1236,6 +1551,7 @@ export class SmartDungeonEngine {
     this.hitstopTimer = 0.05;
     soundEngine.playDamage();
     this.spawnBurst(this.playerPos, 0xf43f5e, 14, 6);
+    this.spawnPopup(this.playerPos, `-${amount}`, 'hurt');
 
     if (this.playerHp <= 0) {
       this.status = 'gameover';
@@ -1525,17 +1841,19 @@ export class SmartDungeonEngine {
       if (distPortal < 1.7) {
         soundEngine.playPortal();
         if (this.escapeActive) {
-          this.score += 500 + Math.round((this.escapeTimeLeft ?? 0) * 20);
+          this.addScore(500 + Math.round((this.escapeTimeLeft ?? 0) * 20));
           this.status = 'escaped';
           this.heldKeys.clear();
           this.pushHudSnapshot();
           return;
         } else if (this.floor >= MAX_FLOORS) {
+          this.addScore(1000);
           this.status = 'victory';
           this.heldKeys.clear();
           this.pushHudSnapshot();
           return;
         } else {
+          this.addScore(250);
           this.buildFloor(this.floor + 1, false);
           this.pushHudSnapshot();
           return;
@@ -1544,9 +1862,11 @@ export class SmartDungeonEngine {
     }
 
     this.updateEnemies(dt);
+    this.updateLootAndRelics(dt);
     this.updateProjectiles(dt);
     this.updateSlashVfx(dt);
     this.updateParticles(dt);
+    this.updatePopups(dt);
 
     // Follow Key Light & Realistic Damped 3D Action Camera
     this.dirLight.position.set(
@@ -1589,7 +1909,12 @@ export class SmartDungeonEngine {
       en.attackCooldown = Math.max(0, en.attackCooldown - dt);
       en.pathTimer = Math.max(0, en.pathTimer - dt);
 
-      const targetScale = en.archetype === 'astral_golem' ? 1.3 : 1.0;
+      const enraged = en.isBoss && en.hp / en.maxHp < 0.45;
+      const targetScale = en.isBoss
+        ? 1.55
+        : en.archetype === 'astral_golem'
+          ? 1.3
+          : 1.0;
       en.rig.bodyGroup.scale.x = THREE.MathUtils.damp(
         en.rig.bodyGroup.scale.x,
         targetScale,
@@ -1725,29 +2050,34 @@ export class SmartDungeonEngine {
         if (en.windupTimer >= en.windupDuration) {
           teleMat.opacity = 0;
           en.rig.weaponGroup.rotation.x = 0.4;
-          en.attackCooldown = en.archetype === 'kitsune_caster' ? 1.8 : 1.35;
+          const baseCd = en.archetype === 'kitsune_caster' ? 1.8 : 1.35;
+          en.attackCooldown = enraged ? baseCd * 0.75 : baseCd;
 
-          if (en.archetype === 'kitsune_caster') {
-            const orb = new THREE.Mesh(this.enemyOrbGeo, this.enemyOrbMat);
-            const start = new THREE.Vector3(en.pos.x, en.pos.y + 1.1, en.pos.z);
-            orb.position.copy(start);
-            this.fxGroup.add(orb);
-            const spd = 12.5;
-            this.projectiles.push({
-              mesh: orb,
-              pos: start,
-              vel: new THREE.Vector3(
-                Math.sin(en.facing) * spd,
-                0,
-                Math.cos(en.facing) * spd,
-              ),
-              fromPlayer: false,
-              damage: en.attackDamage,
-              damageType: 'ranged',
-              life: 2.2,
-            });
-            en.state = 'COVER';
-            en.stateTimer = 1.25;
+          if (en.archetype === 'kitsune_caster' || en.isBoss) {
+            const angles = en.isBoss ? [-0.32, 0, 0.32] : [0];
+            const spd = en.isBoss ? 13.5 : 12.5;
+            for (const offset of angles) {
+              const a = en.facing + offset;
+              const orb = new THREE.Mesh(this.enemyOrbGeo, this.enemyOrbMat);
+              const start = new THREE.Vector3(en.pos.x, en.pos.y + 1.15, en.pos.z);
+              orb.position.copy(start);
+              this.fxGroup.add(orb);
+              this.projectiles.push({
+                mesh: orb,
+                pos: start,
+                vel: new THREE.Vector3(Math.sin(a) * spd, 0, Math.cos(a) * spd),
+                fromPlayer: false,
+                damage: en.attackDamage,
+                damageType: 'ranged',
+                life: 2.2,
+              });
+            }
+            if (en.isBoss && distToPlayer <= en.attackRange + 0.9) {
+              this.damagePlayer(en.attackDamage);
+              this.spawnBurst(en.pos, 0xf43f5e, 14, 6);
+            }
+            en.state = en.archetype === 'kitsune_caster' ? 'COVER' : 'CHASE';
+            en.stateTimer = 1.15;
             en.pathTimer = 0;
           } else {
             if (distToPlayer <= en.attackRange + 0.85) {
@@ -1775,7 +2105,8 @@ export class SmartDungeonEngine {
         const dz = moveTargetWorld.z - en.pos.z;
         const len = Math.hypot(dx, dz);
         if (len > 0.15) {
-          const spd = en.state === 'PATROL' ? en.speed * 0.55 : en.speed;
+          const baseSpd = en.state === 'PATROL' ? en.speed * 0.55 : en.speed;
+          const spd = enraged ? baseSpd * 1.18 : baseSpd;
           en.vel.x = THREE.MathUtils.damp(en.vel.x, (dx / len) * spd, 10, dt);
           en.vel.z = THREE.MathUtils.damp(en.vel.z, (dz / len) * spd, 10, dt);
           const targetYaw = Math.atan2(dx, dz);
@@ -1790,12 +2121,85 @@ export class SmartDungeonEngine {
 
       this.moveWithCollision(en.pos, en.vel.x * dt, en.vel.z * dt, 0.55);
 
+      const moveMag = Math.hypot(en.vel.x, en.vel.z);
       en.rig.root.position.copy(en.pos);
       en.rig.bodyGroup.rotation.y = en.facing;
-      en.rig.bodyGroup.position.y = Math.sin(this.elapsed * 4 + en.id) * 0.06;
+      en.rig.bodyGroup.rotation.z =
+        moveMag > 0.4 ? Math.sin(this.elapsed * 9 + en.id) * 0.05 : 0;
+      en.rig.bodyGroup.position.y =
+        Math.sin(this.elapsed * (moveMag > 0.4 ? 9 : 4) + en.id) *
+        (moveMag > 0.4 ? 0.09 : 0.05);
       en.rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
       en.rig.hpBarFill.scale.x = Math.max(0.01, hpRatio);
       en.rig.hpBarFill.position.x = -(1 - hpRatio) * 0.49;
+    }
+  }
+
+  private updateLootAndRelics(dt: number): void {
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      r.crystal.rotation.y += dt * 2.2;
+      r.crystal.position.y = 0.88 + Math.sin(this.elapsed * 3.2 + r.phase) * 0.12;
+      const d = Math.hypot(
+        this.playerPos.x - r.pos.x,
+        this.playerPos.z - r.pos.z,
+      );
+      if (d <= 1.55) {
+        r.collected = true;
+        r.crystal.visible = false;
+        this.relicsCollected++;
+        this.powerBonusPct += 12;
+        this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 20);
+        this.addScore(200);
+        soundEngine.playPickup(true);
+        this.spawnBurst(r.pos, 0xfbbf24, 18, 7.5);
+        this.spawnPopup(r.pos, 'RELIC +12% ATK', 'relic');
+      }
+    }
+
+    for (let i = this.lootOrbs.length - 1; i >= 0; i--) {
+      const o = this.lootOrbs[i];
+      o.life -= dt;
+      o.mesh.rotation.y += dt * 3.5;
+      o.pos.y = 0.55 + Math.sin(this.elapsed * 4.5 + o.phase) * 0.1;
+
+      const dx = this.playerPos.x - o.pos.x;
+      const dz = this.playerPos.z - o.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 4.8 && dist > 0.05) {
+        const pull = 11.5 * dt;
+        o.pos.x += (dx / dist) * pull;
+        o.pos.z += (dz / dist) * pull;
+      }
+      o.mesh.position.copy(o.pos);
+
+      if (dist <= 1.05) {
+        if (o.kind === 'vital') {
+          this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 15);
+          this.spawnPopup(this.playerPos, '+15 HP', 'heal');
+        } else {
+          this.spirit = Math.min(this.maxSpirit, this.spirit + 25);
+          this.spawnPopup(this.playerPos, '+25 SPIRIT', 'heal');
+        }
+        this.addScore(60);
+        soundEngine.playPickup(false);
+        this.fxGroup.remove(o.mesh);
+        this.lootOrbs.splice(i, 1);
+      } else if (o.life <= 0) {
+        this.fxGroup.remove(o.mesh);
+        this.lootOrbs.splice(i, 1);
+      }
+    }
+  }
+
+  private updatePopups(dt: number): void {
+    for (let i = this.activePopups.length - 1; i >= 0; i--) {
+      const p = this.activePopups[i];
+      p.life -= dt;
+      p.worldPos.y += dt * 1.1;
+      if (p.life <= 0) {
+        this.activePopups.splice(i, 1);
+      }
     }
   }
 
@@ -1900,8 +2304,37 @@ export class SmartDungeonEngine {
       this.portal !== null &&
       this.playerPos.distanceTo(this.portal.root.position) <= 2.65;
 
+    const aliveBoss = alive.find((e) => e.isBoss);
+    const boss: BossHudInfo | null = aliveBoss
+      ? {
+          name: aliveBoss.bossName ?? 'FLOOR WARDEN',
+          title: aliveBoss.bossTitle ?? 'Dungeon Sovereign',
+          hp: aliveBoss.hp,
+          maxHp: aliveBoss.maxHp,
+          enraged: aliveBoss.hp / aliveBoss.maxHp < 0.45,
+        }
+      : null;
+
+    const damagePopups: DamagePopup[] = [];
+    for (const p of this.activePopups) {
+      _projVec.copy(p.worldPos).project(this.camera);
+      if (_projVec.z >= 1) continue;
+      const sx = (_projVec.x * 0.5 + 0.5) * 100;
+      const sy = (-_projVec.y * 0.5 + 0.5) * 100;
+      if (sx < 4 || sx > 96 || sy < 4 || sy > 94) continue;
+      damagePopups.push({
+        id: p.id,
+        x: sx,
+        y: sy,
+        text: p.text,
+        kind: p.kind,
+      });
+    }
+
     this.onHudUpdate({
       status: this.status,
+      playerName: this.playerName.trim() || 'Kagero',
+      visualTheme: this.visualTheme,
       floor: this.floor,
       maxFloors: MAX_FLOORS,
       levelName: theme.name,
@@ -1913,9 +2346,15 @@ export class SmartDungeonEngine {
       spirit: Math.floor(this.spirit),
       maxSpirit: this.maxSpirit,
       score: this.score,
+      bestScore: this.bestScore,
+      isNewRecord: this.isNewRecord,
+      powerBonusPct: this.powerBonusPct,
+      relicsCollected: this.relicsCollected,
       comboCount: this.comboCount,
       enemiesAlive: alive.length,
       enemiesTotal: this.enemies.length,
+      boss,
+      damagePopups,
       portalUnlocked: alive.length === 0 || this.sealBroken,
       sealBroken: this.sealBroken,
       escapeActive: this.escapeActive,
@@ -1947,6 +2386,7 @@ export class SmartDungeonEngine {
           state: e.state,
           archetype: e.archetype,
           hpRatio: e.hp / e.maxHp,
+          isBoss: e.isBoss,
         };
       }),
       bannerText: this.bannerText,
@@ -2058,6 +2498,7 @@ export class SmartDungeonEngine {
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     canvas.removeEventListener('contextmenu', this.onContextMenu);
+    canvas.removeEventListener('webglcontextlost', this.onContextLost);
 
     this.clearLevelObjects();
     this.hero.dispose();
@@ -2065,8 +2506,15 @@ export class SmartDungeonEngine {
     this.fireRingGeo.dispose();
     this.kunaiGeo.dispose();
     this.enemyOrbGeo.dispose();
+    this.lootOrbGeo.dispose();
+    this.relicPedestalGeo.dispose();
+    this.relicCrystalGeo.dispose();
     this.kunaiMat.dispose();
     this.enemyOrbMat.dispose();
+    this.vitalOrbMat.dispose();
+    this.spiritOrbMat.dispose();
+    this.relicPedestalMat.dispose();
+    this.relicCrystalMat.dispose();
     this.particleMesh.geometry.dispose();
     (this.particleMesh.material as THREE.Material).dispose();
     this.petalMesh.geometry.dispose();

@@ -15,7 +15,13 @@
     user-select: none;
     -webkit-touch-callout: none;
     background-color: #07060f;
-    font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
@@ -29,4 +35,23 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes floatDamagePopup {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -65%) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -180%) scale(0.95);
+  }
+}
+
+.animate-damage-popup {
+  animation: floatDamagePopup 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

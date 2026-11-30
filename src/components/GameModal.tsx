@@ -3,13 +3,21 @@ import {
   Check,
   Code2,
   Copy,
+  Gem,
   Home,
   Play,
   RotateCcw,
   ShieldAlert,
+  Trophy,
 } from 'lucide-react';
 import { JAVA_LIBGDX_BLUEPRINT } from '../game/javaReference';
-import { HudSnapshot } from '../game/types';
+import {
+  computeRunRank,
+  HudSnapshot,
+  VISUAL_THEMES,
+  VisualThemeId,
+} from '../game/types';
+import { FullscreenButton, PWAInstallButton } from './PWAInstallButton';
 import { LOGO_ART_PATH } from './SplashScreen';
 
 interface GameModalProps {
@@ -17,6 +25,7 @@ interface GameModalProps {
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
+  onSelectVisualTheme: (theme: VisualThemeId) => void;
 }
 
 export const GameModal: React.FC<GameModalProps> = ({
@@ -24,6 +33,7 @@ export const GameModal: React.FC<GameModalProps> = ({
   onResume,
   onRestart,
   onTitle,
+  onSelectVisualTheme,
 }) => {
   const [tab, setTab] = useState<'tactical' | 'java'>('tactical');
   const [copied, setCopied] = useState(false);
@@ -31,13 +41,14 @@ export const GameModal: React.FC<GameModalProps> = ({
   const isPaused = hud.status === 'paused';
   const isVictory = hud.status === 'victory';
   const isEscaped = hud.status === 'escaped';
+  const rank = computeRunRank(hud);
 
   const heading = isEscaped
     ? 'ESCAPED THE SPIRE'
     : isVictory
       ? 'SPIRE CONQUERED'
       : isPaused
-        ? 'PROTOCOL PAUSED'
+        ? 'GAME PAUSED'
         : 'BLADE SHATTERED';
 
   const handleCopy = () => {
@@ -47,56 +58,80 @@ export const GameModal: React.FC<GameModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#05040d]/85 p-3 sm:p-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#05040d]/88 p-3 sm:p-4">
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-indigo-400/35 bg-[#0b091a] shadow-2xl">
-        {/* Kagero Spire Key Art Logo Banner */}
+        {/* Key Art Banner */}
         <div className="relative h-24 sm:h-32 w-full shrink-0 overflow-hidden border-b border-indigo-400/20 bg-[#07060f]">
           <img
             src={LOGO_ART_PATH}
-            alt="Kagero Spire Logo"
+            alt="Kagero Spire"
             className="h-full w-full object-cover object-center opacity-90"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b091a] via-[#0b091a]/35 to-transparent" />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-400/20 px-4 sm:px-6 py-3 sm:py-4">
-          <div>
-            <h2
-              className={`font-display text-2xl font-extrabold tracking-widest ${
-                isEscaped
-                  ? 'text-emerald-300'
-                  : isVictory
-                    ? 'text-cyan-300'
-                    : isPaused
-                      ? 'text-slate-100'
-                      : 'text-rose-400'
-              }`}
-            >
-              {heading}
-            </h2>
-            <p className="mt-0.5 font-mono-tech text-xs text-slate-400 tabular-nums">
-              LEVEL {hud.floor}/{hud.maxFloors} ({hud.levelName}) · SCORE{' '}
-              {hud.score.toLocaleString()} · KILLS {hud.profile.kills}
-            </p>
+        {/* Header + Rank Stamp */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-400/20 px-4 sm:px-6 py-3 sm:py-4">
+          <div className="flex items-center gap-3.5">
+            {!isPaused && (
+              <div
+                className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border font-display ${rank.accent}`}
+              >
+                <span className="text-xl font-extrabold leading-none">
+                  {rank.grade}
+                </span>
+                <span className="text-[8px] font-bold tracking-widest">
+                  RANK
+                </span>
+              </div>
+            )}
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  className={`font-display text-xl sm:text-2xl font-extrabold tracking-widest ${
+                    isEscaped
+                      ? 'text-emerald-300'
+                      : isVictory
+                        ? 'text-cyan-300'
+                        : isPaused
+                          ? 'text-slate-100'
+                          : 'text-rose-400'
+                  }`}
+                >
+                  {heading}
+                </h2>
+                {hud.isNewRecord && !isPaused && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wider text-amber-300">
+                    <Trophy size={11} />
+                    NEW RECORD
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 font-mono-tech text-xs text-slate-300 tabular-nums">
+                {hud.playerName} · LV {hud.floor}/{hud.maxFloors} (
+                {hud.levelName}) · Score {hud.score.toLocaleString()} · Best{' '}
+                {hud.bestScore.toLocaleString()}
+              </p>
+            </div>
           </div>
 
           <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => setTab('tactical')}
-              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 font-mono-tech text-xs transition-colors ${
+              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'tactical'
                   ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-400/50'
               }`}
             >
               <ShieldAlert size={13} />
-              <span>AI Profile</span>
+              <span>Run Report</span>
             </button>
             <button
               type="button"
               onClick={() => setTab('java')}
-              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 font-mono-tech text-xs transition-colors ${
+              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'java'
                   ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-400/50'
@@ -108,14 +143,35 @@ export const GameModal: React.FC<GameModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4">
           {tab === 'tactical' ? (
             <div className="space-y-4">
               {isEscaped && (
-                <div className="rounded-lg border border-emerald-400/40 bg-emerald-950/40 px-4 py-2.5 font-mono-tech text-xs text-emerald-200">
-                  Extraction complete! You shattered the Escape Seal and extracted safely from Level {hud.floor} before collapse.
+                <div className="rounded-lg border border-emerald-400/40 bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-200">
+                  Extraction complete! You shattered the Escape Seal and
+                  extracted safely from Level {hud.floor} before collapse.
                 </div>
               )}
+
+              {/* Run Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono-tech tabular-nums">
+                <MiniMetric label="KILLS" value={`${hud.profile.kills}`} />
+                <MiniMetric
+                  label="RELICS"
+                  value={`${hud.relicsCollected}`}
+                  icon={<Gem size={12} className="text-amber-300" />}
+                />
+                <MiniMetric
+                  label="ATK BOOST"
+                  value={`+${hud.powerBonusPct}%`}
+                  accent="text-amber-300"
+                />
+                <MiniMetric
+                  label="CLASSIFICATION"
+                  value={isPaused ? 'ACTIVE' : rank.label.split(' ')[0]}
+                  accent="text-cyan-300"
+                />
+              </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <StatCard
@@ -139,8 +195,8 @@ export const GameModal: React.FC<GameModalProps> = ({
               </div>
 
               <div className="rounded-lg border border-indigo-400/20 bg-[#120f26] p-3.5">
-                <div className="mb-2 font-mono-tech text-[11px] uppercase tracking-wider text-amber-300">
-                  Active Dungeon & Enemy Directives
+                <div className="mb-2 text-xs font-semibold text-amber-300">
+                  Adaptive Dungeon &amp; Enemy Directives
                 </div>
                 <ul className="space-y-1.5 font-mono-tech text-xs text-slate-200">
                   {hud.adaptation.activeDirectives.map((dir, i) => (
@@ -152,20 +208,33 @@ export const GameModal: React.FC<GameModalProps> = ({
                 </ul>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 font-mono-tech text-xs text-slate-300 tabular-nums">
-                <div className="rounded-lg border border-slate-800 bg-[#100e22] p-3">
-                  Corridor Narrowing Bias:{' '}
-                  <strong className="text-cyan-300">
-                    {Math.round(hud.adaptation.corridorBias * 100)}%
-                  </strong>
+              {isPaused && (
+                <div className="rounded-lg border border-indigo-400/20 bg-[#120f26] p-3">
+                  <div className="mb-2 text-xs font-semibold text-rose-300">
+                    Switch 3D World Theme
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {VISUAL_THEMES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onSelectVisualTheme(t.id)}
+                        className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                          hud.visualTheme === t.id
+                            ? 'border-cyan-300 bg-cyan-500/20 text-white'
+                            : 'border-slate-700/80 bg-[#0d0b1c] text-slate-300 hover:border-indigo-400/50'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: t.swatch }}
+                        />
+                        <span>{t.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-[#100e22] p-3">
-                  Cover Monolith Density:{' '}
-                  <strong className="text-violet-300">
-                    {Math.round(hud.adaptation.coverDensity * 100)}%
-                  </strong>
-                </div>
-              </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
@@ -176,14 +245,14 @@ export const GameModal: React.FC<GameModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-tech text-xs text-slate-200 hover:border-cyan-400/60"
+                  className="flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-tech text-xs text-slate-200 hover:border-cyan-400/60 whitespace-nowrap shrink-0"
                 >
                   {copied ? (
                     <Check size={13} className="text-emerald-400" />
                   ) : (
                     <Copy size={13} />
                   )}
-                  <span>{copied ? 'COPIED' : 'COPY JAVA'}</span>
+                  <span>{copied ? 'Copied' : 'Copy Java'}</span>
                 </button>
               </div>
               <pre className="max-h-72 overflow-auto rounded-lg border border-slate-800 bg-[#06050e] p-3 font-mono-tech text-[11px] leading-relaxed text-cyan-100">
@@ -193,24 +262,27 @@ export const GameModal: React.FC<GameModalProps> = ({
           )}
         </div>
 
+        {/* Footer Actions + Credits */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-indigo-400/20 px-4 sm:px-6 py-3 sm:py-3.5">
           <div className="font-display text-[11px] sm:text-xs font-semibold tracking-[0.16em] text-cyan-200/90 uppercase">
             Eman Fatima &amp; Insha Khalid
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <FullscreenButton compact />
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={onTitle}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500 whitespace-nowrap shrink-0"
             >
               <Home size={14} />
-              <span>Title / Levels</span>
+              <span>Main Menu</span>
             </button>
             <button
               type="button"
               onClick={onRestart}
-              className="flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-950/80 px-3.5 py-2 text-xs font-semibold text-indigo-100 hover:border-indigo-300"
+              className="flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-950/80 px-3.5 py-2 text-xs font-semibold text-indigo-100 hover:border-indigo-300 whitespace-nowrap shrink-0"
             >
               <RotateCcw size={14} />
               <span>Play Again</span>
@@ -219,7 +291,7 @@ export const GameModal: React.FC<GameModalProps> = ({
               <button
                 type="button"
                 onClick={onResume}
-                className="flex items-center gap-1.5 rounded-lg border border-cyan-300/60 bg-gradient-to-r from-cyan-500 to-indigo-600 px-4 py-2 text-xs font-bold tracking-wider text-white"
+                className="flex items-center gap-1.5 rounded-lg border border-cyan-300/60 bg-gradient-to-r from-cyan-500 to-indigo-600 px-4 py-2 text-xs font-bold tracking-wider text-white whitespace-nowrap shrink-0"
               >
                 <Play size={14} fill="currentColor" />
                 <span>Resume</span>
@@ -231,6 +303,23 @@ export const GameModal: React.FC<GameModalProps> = ({
     </div>
   );
 };
+
+const MiniMetric: React.FC<{
+  label: string;
+  value: string;
+  accent?: string;
+  icon?: React.ReactNode;
+}> = ({ label, value, accent = 'text-white', icon }) => (
+  <div className="rounded-lg border border-slate-800 bg-[#100e22] px-3 py-2">
+    <div className="text-[10px] text-slate-400">{label}</div>
+    <div
+      className={`mt-0.5 flex items-center gap-1 text-sm font-bold ${accent}`}
+    >
+      {icon}
+      <span>{value}</span>
+    </div>
+  </div>
+);
 
 const StatCard: React.FC<{
   label: string;

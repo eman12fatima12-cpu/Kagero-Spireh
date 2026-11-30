@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 
 export const LOGO_ART_PATH =
-  '/assets/aistudio/Kagero_Spire__Dungeonfall_beneath_Neon_Skies_ff49f838.png';
+  (typeof window !== 'undefined' &&
+    (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
+      .__KAGERO_LOGO_DATA_URI__) ||
+  `${import.meta.env.BASE_URL}assets/aistudio/Kagero_Spire__Dungeonfall_beneath_Neon_Skies_ff49f838.png`;
 
 interface SplashScreenProps {
   engineReady: boolean;
@@ -15,24 +18,24 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
-  const [progress, setProgress] = useState(28);
+  const [progress, setProgress] = useState(35);
 
   useEffect(() => {
     const id = window.setInterval(() => {
       setProgress((prev) => {
         if (engineReady) return 100;
-        return Math.min(92, prev + 8);
+        return Math.min(94, prev + 10);
       });
-    }, 120);
+    }, 90);
     return () => window.clearInterval(id);
   }, [engineReady]);
 
   useEffect(() => {
     if (!engineReady) return;
     setProgress(100);
-    const delay = imageLoaded ? 1350 : 900;
+    const delay = imageLoaded ? 550 : 450;
     const fadeTimer = window.setTimeout(() => setFadingOut(true), delay);
-    const doneTimer = window.setTimeout(() => onComplete(), delay + 380);
+    const doneTimer = window.setTimeout(() => onComplete(), delay + 280);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
@@ -64,8 +67,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <img
             src={LOGO_ART_PATH}
             alt="Kagero Spire — Dungeon, Explore, Survive"
+            decoding="sync"
+            fetchPriority="high"
             onLoad={() => setImageLoaded(true)}
-            className="block max-h-[68vh] w-full object-contain bg-[#06050e]"
+            className="block max-h-[66vh] w-full object-contain bg-[#06050e]"
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#06050e]/90 to-transparent" />
         </div>
@@ -74,7 +79,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <div className="flex w-full max-w-md flex-col items-center gap-2">
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900 border border-indigo-500/30">
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 via-indigo-400 to-rose-500 transition-[width] duration-200"
+              className="h-full bg-gradient-to-r from-cyan-400 via-indigo-400 to-rose-500 transition-[width] duration-150"
               style={{ width: `${progress}%` }}
             />
           </div>

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { GameModal } from './components/GameModal';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { SplashScreen } from './components/SplashScreen';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
 import { soundEngine } from './game/audio';
 import { SmartDungeonEngine } from './game/dungeonEngine';
-import { GeneratorStyle, HudSnapshot } from './game/types';
+import { GeneratorStyle, HudSnapshot, VisualThemeId } from './game/types';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -14,6 +15,13 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [muted, setMuted] = useState(false);
   const [selectedLevel, setSelectedLevel] = useState(1);
+  const [playerNameInput, setPlayerNameInput] = useState(() => {
+    try {
+      return localStorage.getItem('kagero_player_name') || 'Kagero';
+    } catch {
+      return 'Kagero';
+    }
+  });
   const [showSplash, setShowSplash] = useState(true);
   const [touchEnabled, setTouchEnabled] = useState(() =>
     typeof window !== 'undefined'
@@ -71,6 +79,15 @@ export default function App() {
     engineRef.current?.setStartingFloor(level);
   };
 
+  const handleChangePlayerName = (name: string) => {
+    setPlayerNameInput(name);
+    engineRef.current?.setPlayerName(name);
+  };
+
+  const handleSelectVisualTheme = (themeId: VisualThemeId) => {
+    engineRef.current?.setVisualTheme(themeId);
+  };
+
   const handleRandomizeSeed = () => {
     engineRef.current?.randomizeSeed();
   };
@@ -82,6 +99,7 @@ export default function App() {
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#07060f]">
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
+      <OfflineIndicator />
 
       {showSplash && (
         <SplashScreen
@@ -95,6 +113,11 @@ export default function App() {
           style={hud.generatorStyle}
           seed={hud.seed}
           selectedLevel={selectedLevel}
+          playerName={playerNameInput}
+          visualTheme={hud.visualTheme}
+          bestScore={hud.bestScore}
+          onChangePlayerName={handleChangePlayerName}
+          onSelectVisualTheme={handleSelectVisualTheme}
           onSelectLevel={handleSelectLevel}
           onSelectStyle={handleSelectStyle}
           onRandomizeSeed={handleRandomizeSeed}
@@ -136,6 +159,7 @@ export default function App() {
               engineRef.current?.startNewGame(undefined, undefined, selectedLevel)
             }
             onTitle={() => engineRef.current?.returnToTitle()}
+            onSelectVisualTheme={handleSelectVisualTheme}
           />
         )}
     </div>

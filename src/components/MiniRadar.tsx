@@ -85,15 +85,20 @@ export const MiniRadar: React.FC<MiniRadarProps> = ({
 
     // Enemies
     for (const en of enemyDots) {
-      ctx.fillStyle =
-        en.state === 'ATTACK'
-          ? '#fb7185'
-          : en.state === 'CHASE'
-            ? '#f97316'
-            : en.state === 'COVER' || en.state === 'FLEE'
-              ? '#c084fc'
-              : '#94a3b8';
-      ctx.fillRect(en.x * cell, en.z * cell, cell, cell);
+      if (en.isBoss) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(en.x * cell - 1, en.z * cell - 1, cell + 2, cell + 2);
+      } else {
+        ctx.fillStyle =
+          en.state === 'ATTACK'
+            ? '#fb7185'
+            : en.state === 'CHASE'
+              ? '#f97316'
+              : en.state === 'COVER' || en.state === 'FLEE'
+                ? '#c084fc'
+                : '#94a3b8';
+        ctx.fillRect(en.x * cell, en.z * cell, cell, cell);
+      }
     }
 
     // Player
