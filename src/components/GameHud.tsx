@@ -31,7 +31,7 @@ import {
   StatusEffectType,
 } from '../game/types';
 import { MiniRadar } from './MiniRadar';
-import { FullscreenButton } from './PWAInstallButton';
+import { DownloadGameButton, FullscreenButton } from './PWAInstallButton';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -137,6 +137,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                <DownloadGameButton iconOnly />
                 <FullscreenButton compact />
                 <button
                   type="button"

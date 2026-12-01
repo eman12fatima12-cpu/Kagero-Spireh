@@ -13,7 +13,112 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
+  iconOnly?: boolean;
 }
+
+function isStandaloneHtmlRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'file:' ||
+      Boolean(
+        (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
+          .__KAGERO_LOGO_DATA_URI__,
+      ))
+  );
+}
+
+async function downloadOfflineGameHtml(): Promise<void> {
+  if (isStandaloneHtmlRuntime()) {
+    const html = `<!doctype html>\n${document.documentElement.outerHTML}`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Kagero-Spire-Full-Game.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  const targetUrl = `${import.meta.env.BASE_URL}Kagero-Spire-Game.html`;
+  try {
+    const res = await fetch(targetUrl, { cache: 'no-store' });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Kagero-Spire-Full-Game.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+  } catch {
+    // Fallback link download below
+  }
+
+  const a = document.createElement('a');
+  a.href = targetUrl;
+  a.download = 'Kagero-Spire-Full-Game.html';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+export const DownloadGameButton: React.FC<PWAInstallButtonProps> = ({
+  compact = false,
+  iconOnly = false,
+}) => {
+  const [downloading, setDownloading] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      await downloadOfflineGameHtml();
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2800);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={downloading}
+      onClick={() => void handleDownload()}
+      aria-label="Download Full Offline Game (.HTML)"
+      title="Download Full 15-Level Offline Game (.HTML)"
+      className={`flex items-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 font-semibold tracking-wide shadow-lg disabled:opacity-60 ${
+        savedNotice
+          ? 'border-emerald-300 bg-emerald-600/90 text-white'
+          : 'border-emerald-400/55 bg-[#0a211a]/92 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/80'
+      } ${
+        iconOnly
+          ? 'p-1.5'
+          : compact
+            ? 'px-3 py-1.5 text-[11px]'
+            : 'px-3.5 py-2 text-xs'
+      }`}
+    >
+      {savedNotice ? <CheckCircle2 size={14} /> : <Download size={14} />}
+      {!iconOnly && (
+        <span>
+          {downloading
+            ? 'Preparing...'
+            : savedNotice
+              ? 'Full Game Saved'
+              : 'Download Game'}
+        </span>
+      )}
+    </button>
+  );
+};
 
 export const InstallAppButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
@@ -21,15 +126,7 @@ export const InstallAppButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showTip, setShowTip] = useState(false);
 
-  const isStandaloneFile =
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'file:' ||
-      Boolean(
-        (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
-          .__KAGERO_LOGO_DATA_URI__,
-      ));
-
-  if (isInstalled || isStandaloneFile) {
+  if (isInstalled || isStandaloneHtmlRuntime()) {
     return null;
   }
 
@@ -79,6 +176,9 @@ export const InstallAppButton: React.FC<PWAInstallButtonProps> = ({
               bar or open Browser Menu → <strong>Install App</strong>.
             </p>
           )}
+          <div className="mt-2.5 border-t border-slate-800 pt-2">
+            <DownloadGameButton compact />
+          </div>
         </div>
       )}
     </div>
@@ -87,84 +187,12 @@ export const InstallAppButton: React.FC<PWAInstallButtonProps> = ({
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
-}) => {
-  const { isInstalled } = usePWAInstall();
-  const [downloading, setDownloading] = useState(false);
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  const isStandaloneFile =
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'file:' ||
-      Boolean(
-        (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
-          .__KAGERO_LOGO_DATA_URI__,
-      ));
-
-  if (isInstalled || isStandaloneFile) {
-    return null;
-  }
-
-  const triggerDirectDownload = async () => {
-    setDownloading(true);
-    try {
-      const targetUrl = `${import.meta.env.BASE_URL}Kagero-Spire-Game.html`;
-      const res = await fetch(targetUrl, { cache: 'no-store' });
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'Kagero-Spire-Full-Game.html';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        setSavedNotice(true);
-        window.setTimeout(() => setSavedNotice(false), 3000);
-        return;
-      }
-    } catch {
-      // Fallback link download below
-    } finally {
-      setDownloading(false);
-    }
-
-    const a = document.createElement('a');
-    a.href = `${import.meta.env.BASE_URL}Kagero-Spire-Game.html`;
-    a.download = 'Kagero-Spire-Full-Game.html';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 3000);
-  };
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <InstallAppButton compact={compact} />
-      <button
-        type="button"
-        disabled={downloading}
-        onClick={() => void triggerDirectDownload()}
-        title="Download Full 15-Level Offline Game"
-        className={`flex items-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 font-semibold tracking-wide shadow-lg disabled:opacity-60 ${
-          savedNotice
-            ? 'border-emerald-300 bg-emerald-600/90 text-white'
-            : 'border-emerald-400/50 bg-[#0a211a]/92 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/80'
-        } ${compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'}`}
-      >
-        {savedNotice ? <CheckCircle2 size={14} /> : <Download size={14} />}
-        <span>
-          {downloading
-            ? 'Preparing...'
-            : savedNotice
-              ? 'Full Game Saved'
-              : 'Download Full Game'}
-        </span>
-      </button>
-    </div>
-  );
-};
+}) => (
+  <div className="flex flex-wrap items-center gap-2">
+    <InstallAppButton compact={compact} />
+    <DownloadGameButton compact={compact} />
+  </div>
+);
 
 export const FullscreenButton: React.FC<{ compact?: boolean }> = ({
   compact = false,

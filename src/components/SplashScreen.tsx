@@ -7,7 +7,11 @@ export const LOGO_ART_PATH =
       .__KAGERO_LOGO_DATA_URI__) ||
   `${import.meta.env.BASE_URL}assets/aistudio/Kagero_Spire__Dungeonfall_beneath_Neon_Skies_ff49f838.png`;
 
-export const APP_ICON_PATH = `${import.meta.env.BASE_URL}pwa-192x192.png`;
+export const APP_ICON_PATH =
+  (typeof window !== 'undefined' &&
+    (window as unknown as { __KAGERO_LOGO_DATA_URI__?: string })
+      .__KAGERO_LOGO_DATA_URI__) ||
+  `${import.meta.env.BASE_URL}pwa-192x192.png`;
 
 interface SplashScreenProps {
   engineReady: boolean;

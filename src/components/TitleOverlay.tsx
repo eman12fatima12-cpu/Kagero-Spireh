@@ -24,7 +24,11 @@ import {
   VISUAL_THEMES,
   VisualThemeId,
 } from '../game/types';
-import { FullscreenButton, PWAInstallButton } from './PWAInstallButton';
+import {
+  DownloadGameButton,
+  FullscreenButton,
+  PWAInstallButton,
+} from './PWAInstallButton';
 import { APP_ICON_PATH, LOGO_ART_PATH } from './SplashScreen';
 
 interface TitleOverlayProps {
@@ -416,8 +420,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
         </section>
 
-        {/* Primary Play Action & Controls Summary */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Primary Play Action, Download & Controls Summary */}
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={onStart}
@@ -426,6 +430,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             <Play size={16} fill="currentColor" />
             <span>PLAY FULL GAME · LV {selectedLevel}</span>
           </button>
+
+          <DownloadGameButton />
 
           <p className="text-[11px] text-slate-200/90">
             WASD Move · Drag Screen Rotate 360° · Click Slash/Fire · Q Tempest · R Aegis · Wheel Zoom
